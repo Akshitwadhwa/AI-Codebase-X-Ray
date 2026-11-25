@@ -4,3 +4,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 data/analyses/
+node_modules/
+desktop/build/
+desktop/backend-dist/
+desktop/release/
+desktop/*.spec

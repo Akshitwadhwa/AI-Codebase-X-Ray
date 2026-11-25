@@ -1,5 +1,13 @@
 # AI Codebase X-Ray — Project Status and Next Steps
 
+## macOS desktop preview — 26 November 2026
+
+Branch `e-app` adds an Electron macOS application and an Apple Silicon DMG. It bundles the Python backend and frontend, starts a separate loopback backend automatically, and persists desktop analyses in Application Support. There is no login. App-menu settings support a future HTTPS-hosted backend; AWS is not deployed yet. Developer credentials and existing analysis files are excluded from the installer.
+
+Repository scanning, graph review, retrieval, offline answers, and optional configured model providers are available. PR test execution is disabled in the desktop preview until a suitable worker environment is available. See `desktop/README.md` for installation, credential configuration, build instructions, and known limitations.
+
+Validation: 46 Python tests and 3 desktop configuration tests passed. The frozen backend analysed the public `psf/requests` repository, built a graph, saved and listed its analysis, and answered an offline question. The packaged app also passed startup and saved-history endpoint checks. These checks do not validate AWS or Intel Mac distribution.
+
 ## Project purpose
 
 AI Codebase X-Ray is a developer-focused DevOps assistant that analyses an unfamiliar software repository. It converts repository source code into structured engineering knowledge so that developers can understand the architecture, trace dependencies, estimate change impact, and later validate changes through automated quality checks.

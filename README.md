@@ -1,5 +1,9 @@
 # AI Codebase X-Ray
 
+## macOS desktop preview
+
+The `e-app` branch adds an installable Apple Silicon macOS app with a bundled local backend, persistent desktop history, no login, and a backend setting for a later AWS connection. See [desktop setup and build instructions](desktop/README.md). Build the installer with `npm run desktop:dmg` after installing the desktop build dependencies.
+
 Paste a public GitHub repository in the browser. The server clones it, scans the code, and saves a structured analysis. The same page can reopen that scan, answer questions about it, review a symbol, and run pytest on a pull request. The user's device never clones the repository.
 
 ## Run locally

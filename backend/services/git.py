@@ -206,6 +206,8 @@ class GitService:
         return result
 
     def check(self, target: str, branch: str | None = None, base: str | None = None) -> GitCheckResult:
+        if os.getenv("XRAY_DESKTOP") == "1":
+            raise GitError("Pull-request test execution is not available in the desktop preview. Repository scanning, graphs, and questions are available. Connect a hosted backend with restricted test workers for CI checks.")
         resolved = self._resolve(target, branch, base)
         warnings: list[str] = []
         compare_head = resolved.head_ref

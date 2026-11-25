@@ -19,6 +19,7 @@ form.addEventListener('submit', async (event) => {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.detail || 'Analysis failed');
     render(payload);
+    if (!savedAnalyses.classList.contains('hidden')) loadSavedAnalyses();
     status.textContent = 'Analysis complete. Temporary repository files have been removed from the server.';
   } catch (error) { status.textContent = error.name === 'AbortError' ? 'Analysis exceeded 45 seconds. Try a smaller public repository.' : error.message; status.classList.add('error'); }
   finally { clearTimeout(timeout); button.disabled = false; }
@@ -52,10 +53,51 @@ const openForm = document.querySelector('#open-form');
 const openId = document.querySelector('#open-id');
 let currentAnalysisId = '';
 let selectedSymbolId = '';
+const savedAnalyses = document.querySelector('#saved-analyses');
+const savedList = document.querySelector('#saved-list');
+const savedStatus = document.querySelector('#saved-status');
+
+async function loadSavedAnalyses() {
+  savedStatus.textContent = 'Loading saved repositories…';
+  savedList.replaceChildren();
+  try {
+    const response = await fetch('/api/analyses', { cache: 'no-store' });
+    const entries = await response.json();
+    if (!response.ok) throw new Error(errorDetail(entries, 'Could not load saved repositories'));
+    savedStatus.textContent = entries.length ? 'Choose a repository to continue working with its saved scan.' : 'No saved analyses yet. Analyze a repository above to save your first scan.';
+    for (const entry of entries) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'saved-repository';
+      item.innerHTML = `<strong>${escapeHtml(entry.repository)}</strong><small>${escapeHtml(entry.default_branch)} · ${escapeHtml(entry.primary_language || 'Unknown language')} · ${escapeHtml(entry.files)} files · ${escapeHtml(entry.analysis_id)}</small>`;
+      item.addEventListener('click', async () => {
+        item.disabled = true;
+        openId.value = entry.analysis_id;
+        try { await openSavedAnalysis(entry.analysis_id); }
+        finally { item.disabled = false; }
+      });
+      savedList.append(item);
+    }
+  } catch (error) {
+    savedStatus.textContent = `${error.message}. Use Refresh to try again.`;
+  }
+}
+
+document.querySelector('#refresh-saved').addEventListener('click', loadSavedAnalyses);
 
 openForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const id = openId.value.trim().toLowerCase();
+  if (!id) {
+    savedAnalyses.classList.remove('hidden');
+    savedAnalyses.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    await loadSavedAnalyses();
+    return;
+  }
+  await openSavedAnalysis(id);
+});
+
+async function openSavedAnalysis(id) {
   status.classList.remove('error');
   status.textContent = 'Loading saved analysis…';
   try {
@@ -63,12 +105,14 @@ openForm.addEventListener('submit', async (event) => {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.detail || 'Analysis was not found');
     render(payload);
-    status.textContent = `Opened saved analysis ${id}.`;
+    input.value = `https://github.com/${payload.repository}`;
+    status.textContent = `Opened ${payload.repository} from saved analysis ${id}.`;
+    results.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
     status.textContent = error.message;
     status.classList.add('error');
   }
-});
+}
 
 function prepareImpact(analysisId) {
   currentAnalysisId = analysisId;
@@ -238,6 +282,12 @@ const ciForm = document.querySelector('#ci-form');
 const ciButton = document.querySelector('#ci-button');
 const ciStatus = document.querySelector('#ci-status');
 const ciResult = document.querySelector('#ci-result');
+
+fetch('/api/health').then(response => response.json()).then(health => {
+  if (!health.desktop) return;
+  ciButton.disabled = true;
+  ciStatus.textContent = 'PR test execution is unavailable in this desktop preview. Connect a hosted backend with restricted workers to run CI checks.';
+}).catch(() => {});
 
 ciForm.addEventListener('submit', async (event) => {
   event.preventDefault();

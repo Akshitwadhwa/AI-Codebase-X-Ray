@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI Codebase X-Ray</title>
-    <link rel="stylesheet" href="/styles.css?v=7" />
+    <link rel="stylesheet" href="/styles.css?v=8" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reactflow@11.11.4/dist/style.css" />
   </head>
   <body>
@@ -21,6 +21,11 @@
           <input id="open-id" placeholder="Saved analysis id" maxlength="12" spellcheck="false" />
           <button class="ghost" type="submit">Open saved analysis</button>
         </form>
+        <section id="saved-analyses" class="saved-analyses hidden" aria-labelledby="saved-heading">
+          <div class="panel-title"><h3 id="saved-heading">Previously scanned repositories</h3><button id="refresh-saved" class="ghost" type="button">Refresh</button></div>
+          <p id="saved-status" class="status" role="status"></p>
+          <div id="saved-list" class="saved-list"></div>
+        </section>
         <p id="status" class="status" role="status">Ready for a repository URL.</p>
       </header>
 
@@ -111,6 +116,6 @@
       </section>
     </main>
     <script type="module" src="/graph.js?v=5"></script>
-    <script src="/app.js?v=8"></script>
+    <script src="/app.js?v=9"></script>
   </body>
 </html>
