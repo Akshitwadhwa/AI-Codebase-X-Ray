@@ -1,5 +1,11 @@
 # AI Codebase X-Ray — Project Status and Next Steps
 
+## Restricted feature testing — desktop 0.7
+
+The `e-app` branch now discovers module/route candidates, associates existing Python test files using static evidence, and runs those tests in a restricted Docker worker. Features with no tests are explicitly flagged; no complete business-feature coverage or automatic test generation is claimed. Runs record the fresh checkout SHA, pinned worker image ID, progress, test cases, logs, and warnings, with cancellation and local report history. Docker Desktop and the prepared image are required for local execution. The app menu can build the trusted base worker. AWS hosting is still pending. See `workers/README.md`.
+
+Verification: 58 Python tests passed with Docker integration enabled, including controlled isolation, failure, timeout, cancellation, cleanup, and API-to-worker report checks. Three desktop configuration tests also passed. A dependency deprecation warning remains in the existing TestClient stack. These results do not certify arbitrary untrusted workloads or AWS deployment.
+
 ## macOS desktop preview — 26 November 2026
 
 Branch `e-app` adds an Electron macOS application and an Apple Silicon DMG. It bundles the Python backend and frontend, starts a separate loopback backend automatically, and persists desktop analyses in Application Support. There is no login. App-menu settings support a future HTTPS-hosted backend; AWS is not deployed yet. Developer credentials and existing analysis files are excluded from the installer.

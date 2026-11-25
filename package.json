@@ -1,7 +1,7 @@
 {
   "name": "ai-codebase-x-ray",
   "productName": "AI Codebase X-Ray",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "engines": {
     "node": ">=22.12.0"
@@ -14,7 +14,8 @@
     "desktop:backend": "node desktop/build-backend.cjs",
     "desktop:pack": "npm run desktop:backend && electron-builder --mac dir --publish never",
     "desktop:dmg": "npm run desktop:backend && electron-builder --mac dmg --publish never",
-    "desktop:check": "node --test desktop/tests/*.test.cjs"
+    "desktop:check": "node --test desktop/tests/*.test.cjs",
+    "worker:build": "docker build -t xray-python-tests:0.1 workers/python"
   },
   "build": {
     "appId": "com.codebasexray.desktop",
@@ -28,6 +29,10 @@
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "workers/python",
+        "to": "workers/python"
+      },
       {
         "from": "desktop/backend-dist/xray-backend",
         "to": "backend"

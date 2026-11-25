@@ -7,6 +7,7 @@ const { normalizeConfig } = require('./config.cjs');
 
 let mainWindow, settingsWindow, backend, backendUrl;
 let stopping = false;
+let buildingWorker = false;
 const smoke = process.argv.includes('--smoke-test');
 if (process.env.XRAY_DESKTOP_USER_DATA) app.setPath('userData', path.resolve(process.env.XRAY_DESKTOP_USER_DATA));
 const dataDir = app.getPath('userData');
@@ -31,6 +32,33 @@ function openSettings() {
 
 function stopBackend() {
   if (backend && !backend.killed) backend.kill('SIGTERM');
+}
+
+function setupTestWorker() {
+  if (readConfig().mode === 'remote') {
+    dialog.showMessageBox(mainWindow, { message: 'Set up the worker on the hosted backend.', detail: 'Local Docker setup applies only to the built-in backend.' });
+    return;
+  }
+  if (buildingWorker) return;
+  const docker = ['/usr/local/bin/docker', '/opt/homebrew/bin/docker', '/Applications/Docker.app/Contents/Resources/bin/docker'].find(file => fs.existsSync(file));
+  if (!docker) {
+    dialog.showErrorBox('Docker Desktop is required', 'Install and start Docker Desktop, then choose App → Set Up Test Worker again.');
+    return;
+  }
+  const context = app.isPackaged ? path.join(process.resourcesPath, 'workers/python') : path.resolve(__dirname, '../workers/python');
+  const log = fs.openSync(path.join(dataDir, 'worker-build.log'), 'a', 0o600);
+  buildingWorker = true;
+  const task = spawn(docker, ['build', '-t', 'xray-python-tests:0.1', context], { stdio: ['ignore', log, log] });
+  fs.closeSync(log);
+  task.on('error', () => { buildingWorker = false; });
+  task.on('close', code => {
+    buildingWorker = false;
+    if (stopping) return;
+    dialog.showMessageBox(mainWindow, { type: code === 0 ? 'info' : 'error',
+      message: code === 0 ? 'Test worker is ready.' : 'Test worker setup failed.',
+      detail: code === 0 ? 'Refresh the worker status in the feature-testing panel.' : 'Check that Docker Desktop is running. Details are in worker-build.log in the app data folder.' });
+  });
+  dialog.showMessageBox(mainWindow, { message: 'Building the Python test worker…', detail: 'The first setup downloads the Python image and pytest. You can continue using the app while setup finishes.' });
 }
 
 function freePort() {
@@ -85,6 +113,16 @@ async function launch() {
   await waitForBackend(backendUrl, config.mode === 'local');
   await mainWindow.loadURL(backendUrl);
   if (smoke) {
+    const analysis = process.env.XRAY_SMOKE_ANALYSIS_ID;
+    if (analysis && /^[a-f0-9]{12}$/.test(analysis)) {
+      mainWindow.showInactive();
+      await mainWindow.webContents.executeJavaScript(`(async () => {
+        render(await (await fetch('/api/analyses/${analysis}')).json());
+        await window.FeatureTesting.open('${analysis}');
+        document.querySelector('#feature-testing').scrollIntoView();
+      })()`);
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
     const result = await mainWindow.webContents.executeJavaScript(`(async () => ({title: document.title, hasAnalyze: !!document.querySelector('#analyze-form'), hasSaved: !!document.querySelector('#saved-analyses'), historyStatus: (await fetch('/api/analyses')).status}))()`);
     fs.writeFileSync(path.join(dataDir, 'smoke-result.json'), JSON.stringify(result, null, 2));
     if (!result.hasAnalyze || !result.hasSaved || result.historyStatus !== 200) throw new Error('Desktop smoke test failed');
@@ -124,6 +162,7 @@ else {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'App', submenu: [
         { role: 'about' }, { label: 'Backend Settings…', click: openSettings },
+        { label: 'Set Up Test Worker', click: setupTestWorker },
         { label: 'Open Data Folder', click: () => shell.openPath(dataDir) },
         { label: 'Backend Logs', click: () => shell.openPath(logPath) },
         { type: 'separator' }, { role: 'quit' }

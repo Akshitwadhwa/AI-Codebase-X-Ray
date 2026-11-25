@@ -32,9 +32,64 @@ from .models import (
 from .providers import ProviderError, configured_providers
 from .services.orchestrator import Orchestrator
 from .store import InvalidAnalysisId, InvalidFilePath, safe_relative_path
+from .services.features import discover_features
+from .services.sandbox import worker_status
+from .services.test_jobs import jobs_for, JobBusy
 
 logger = logging.getLogger("codebase-xray")
 router = APIRouter()
+
+
+def _test_jobs():
+    return jobs_for(_store().directory.parent / 'test-runs')
+
+
+@router.get('/api/testing/status')
+def testing_status():
+    return worker_status()
+
+
+@router.get('/api/analyses/{analysis_id}/features')
+def feature_candidates(analysis_id: str):
+    return discover_features(_load_analysis(analysis_id))
+
+
+@router.post('/api/analyses/{analysis_id}/test-runs', status_code=202)
+def start_feature_tests(analysis_id: str):
+    try:
+        return _test_jobs().start(_load_analysis(analysis_id))
+    except JobBusy as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except RepositoryError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+
+
+@router.get('/api/analyses/{analysis_id}/test-runs')
+def feature_test_history(analysis_id: str):
+    _load_analysis(analysis_id)
+    return _test_jobs().list(analysis_id)
+
+
+@router.get('/api/test-runs/{run_id}')
+def feature_test_result(run_id: str):
+    try:
+        job = _test_jobs().get(run_id)
+    except RepositoryError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    if not job:
+        raise HTTPException(404, detail='Test run not found')
+    return job
+
+
+@router.post('/api/test-runs/{run_id}/cancel')
+def cancel_feature_tests(run_id: str):
+    try:
+        result = _test_jobs().cancel(run_id)
+    except RepositoryError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    if not result:
+        raise HTTPException(404, detail='Test run not found')
+    return result
 
 
 def _store():

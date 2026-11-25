@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI Codebase X-Ray</title>
-    <link rel="stylesheet" href="/styles.css?v=8" />
+    <link rel="stylesheet" href="/styles.css?v=10" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reactflow@11.11.4/dist/style.css" />
   </head>
   <body>
@@ -52,6 +52,15 @@
       </section>
 
       <section id="results" class="results hidden">
+        <section id="feature-testing" class="panel" aria-labelledby="feature-test-heading">
+          <div class="panel-title"><h3 id="feature-test-heading">Feature discovery and restricted tests</h3></div>
+          <p class="status">Review inferred features and their matching test files. The worker runs existing Python tests; it does not invent missing tests or prove complete feature coverage.</p>
+          <div class="searchbar"><button id="feature-run" type="button" disabled>Run Python tests</button><button id="feature-cancel" class="ghost" type="button" disabled>Cancel run</button><button id="feature-refresh" class="ghost" type="button">Refresh worker</button></div>
+          <p id="feature-status" class="status" role="status"></p>
+          <div id="feature-history" class="stack"></div>
+          <div id="feature-list" class="feature-list"></div>
+          <details><summary>Run evidence and logs</summary><pre id="feature-evidence" class="ci-log"></pre></details>
+        </section>
         <div class="result-heading"><div><div class="eyebrow">ANALYSIS COMPLETE</div><h2 id="repo-name"></h2><p id="analysis-id" class="saved-id"></p></div><div class="heading-badges"><span id="primary-language" class="badge"></span><span id="branch" class="badge"></span></div></div>
         <section id="ask" class="ask-block">
           <div class="result-heading">
@@ -116,6 +125,7 @@
       </section>
     </main>
     <script type="module" src="/graph.js?v=5"></script>
-    <script src="/app.js?v=9"></script>
+    <script src="/feature-testing.js?v=1"></script>
+    <script src="/app.js?v=10"></script>
   </body>
 </html>

@@ -41,6 +41,7 @@ function render(data) {
   document.querySelector('#relationship-list').innerHTML = data.relationships.map((item) => `<div class="relationship"><span class="relationship-kind">${escapeHtml(item.kind)}</span><span>${escapeHtml(item.source)}</span><span>→</span><span class="relationship-target">${escapeHtml(item.target)}</span></div>`).join('') || '<p>No relationships detected.</p>';
   document.querySelector('#warnings').textContent = data.warnings.length ? `Warnings: ${data.warnings.join(' ')}` : '';
   results.classList.remove('hidden');
+  window.FeatureTesting?.open(data.analysis_id);
   if (data.analysis_id) prepareImpact(data.analysis_id);
 }
 

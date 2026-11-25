@@ -272,14 +272,15 @@ def test_pytest_captures_exit_code_stdout_stderr_and_deletes_checkout(monkeypatc
             assert "token" not in " ".join(command)
             Path(command[-1]).mkdir(parents=True)
             return subprocess.CompletedProcess(command, 0, "", "")
-        seen["cwd"] = kwargs["cwd"]
-        seen["during"] = Path(kwargs["cwd"]).is_dir()
-        assert command[0] == sys.executable
-        assert command[1:] == ["-m", "pytest"]
-        assert kwargs.get("check") is False
-        return subprocess.CompletedProcess(command, 2, "stdout-line\n", "stderr-line\n")
+        raise AssertionError('Host test execution is forbidden')
+
+    def fake_worker(source, **kwargs):
+        seen['cwd'] = source
+        seen['during'] = source.is_dir()
+        return {'status': 'failed', 'exit_code': 2, 'logs': 'stdout-line\n', 'report_warning': 'stderr-line\n'}
 
     monkeypatch.setattr("backend.services.git.subprocess.run", fake_run)
+    monkeypatch.setattr('backend.services.sandbox.run_restricted', fake_worker)
     result = GitService().run_pytest("acme", "widgets", "feature")
     assert result.exit_code == 2
     assert result.stdout == "stdout-line\n"
@@ -291,6 +292,7 @@ def test_pytest_captures_exit_code_stdout_stderr_and_deletes_checkout(monkeypatc
 
 def test_pytest_redacts_a_configured_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", "secret-token-value")
+    monkeypatch.setattr('backend.services.sandbox.run_restricted', lambda *args, **kwargs: {'status': 'failed', 'exit_code': 1, 'logs': 'leaked secret-token-value\n', 'report_warning': 'secret-token-value'})
     monkeypatch.setattr(
         "backend.services.git.subprocess.run",
         clone_then_pytest(1, "leaked secret-token-value\n", "secret-token-value"),
@@ -302,6 +304,7 @@ def test_pytest_redacts_a_configured_token(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_pytest_truncates_large_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('backend.services.sandbox.run_restricted', lambda *args, **kwargs: {'status': 'completed', 'exit_code': 0, 'logs': 'abcdefghij'})
     monkeypatch.setattr("backend.services.git.MAX_OUTPUT_CHARS", 5)
     monkeypatch.setattr("backend.services.git.subprocess.run", clone_then_pytest(0, "abcdefghij", ""))
     result = GitService().run_pytest("acme", "widgets", "feature")
@@ -321,6 +324,7 @@ def test_clone_failure_does_not_run_pytest(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_pytest_timeout_still_deletes_the_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('backend.services.sandbox.run_restricted', lambda *args, **kwargs: {'status': 'timed_out'})
     created: dict[str, Path] = {}
 
     def fake_run(command, **kwargs):
@@ -338,6 +342,7 @@ def test_pytest_timeout_still_deletes_the_checkout(monkeypatch: pytest.MonkeyPat
 
 
 def test_sha_checkout_fetches_the_commit_instead_of_a_branch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('backend.services.sandbox.run_restricted', lambda *args, **kwargs: {'status': 'completed', 'exit_code': 0, 'logs': 'ok\n'})
     commands: list[list[str]] = []
     monkeypatch.setattr("backend.services.git.subprocess.run", clone_then_pytest(0, "ok\n", "", commands))
     result = GitService().run_pytest("acme", "widgets", HEAD_SHA)
@@ -349,7 +354,7 @@ def test_sha_checkout_fetches_the_commit_instead_of_a_branch(monkeypatch: pytest
     assert commands[1][1:5] == ["-C", commands[0][-1], "fetch", "--depth"]
     assert commands[1][-1] == HEAD_SHA
     assert commands[2][-2:] == ["--detach", "FETCH_HEAD"]
-    assert commands[3][1:] == ["-m", "pytest"]
+    assert len(commands) == 3  # Only clone/fetch/checkout occur on the host.
     assert not Path(commands[0][-1]).exists()
 
 
@@ -359,6 +364,7 @@ def test_option_like_ref_is_rejected_before_git_runs() -> None:
 
 
 def test_check_pull_request_orchestrates_metadata_diff_ci_and_pytest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('backend.services.sandbox.run_restricted', lambda *args, **kwargs: {'status': 'failed', 'exit_code': 3, 'logs': 'failed stdout\n', 'report_warning': 'failed stderr\n'})
     commands: list[list[str]] = []
 
     def urlopen(request, timeout=20):
@@ -399,6 +405,7 @@ def test_check_pull_request_orchestrates_metadata_diff_ci_and_pytest(monkeypatch
 
 
 def test_check_branch_diffs_against_main_and_runs_pytest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('backend.services.sandbox.run_restricted', lambda *args, **kwargs: {'status': 'completed', 'exit_code': 0, 'logs': '1 passed\n'})
     commands: list[list[str]] = []
 
     def urlopen(request, timeout=20):
@@ -422,7 +429,8 @@ def test_check_branch_diffs_against_main_and_runs_pytest(monkeypatch: pytest.Mon
     assert result.pytest.stdout == "1 passed\n"
     assert result.ci.available is True
     assert result.ci.runs == []
-    assert "--branch" in commands[0]
+    assert "--no-checkout" in commands[0]
+    assert result.pytest.ref == HEAD_SHA
     assert "https://github.com/acme/widgets.git" in commands[0]
 
 
@@ -438,7 +446,8 @@ def test_invalid_target_never_calls_github() -> None:
 
 def test_other_backend_modules_do_not_call_git_or_github() -> None:
     root = Path(__file__).resolve().parents[1] / "backend"
-    allowed = {"github.py", "git.py"}
+    # Sandbox is the sole additional process boundary; it invokes Docker, never host pytest.
+    allowed = {"github.py", "git.py", "sandbox.py"}
     offenders: list[str] = []
     for path in root.rglob("*.py"):
         if path.name in allowed:

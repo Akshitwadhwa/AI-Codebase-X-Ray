@@ -4,7 +4,7 @@ Desktop preview on branch `e-app`. There is no login. The Apple Silicon DMG incl
 
 ## Install
 
-Open `desktop/release/AI-Codebase-X-Ray-0.6.0-arm64.dmg`, drag the application to Applications, and launch it. This development build is unsigned and not notarized. macOS may require approving it in System Settings → Privacy & Security. A signed/notarized build is required for wider distribution. This artifact targets Apple Silicon Macs; Intel needs a separate build with an Intel Python runtime.
+Open `desktop/release/AI-Codebase-X-Ray-0.7.0-arm64.dmg`, drag the application to Applications, and launch it. This development build is unsigned and not notarized. macOS may require approving it in System Settings → Privacy & Security. A signed/notarized build is required for wider distribution. This artifact targets Apple Silicon Macs; Intel needs a separate build with an Intel Python runtime.
 
 ## Local data and configuration
 
@@ -21,7 +21,7 @@ Default path: `~/Library/Application Support/AI Codebase X-Ray/`. Desktop histor
 
 Offline excerpts work without cloud model keys. To enable GPT, add a valid `OPENAI_API_KEY` to `backend.env`. Keys configured for a hosted backend belong on that server instead.
 
-Pull-request test execution is disabled in this desktop preview: the bundled executable is not a general Python test environment. Scanning, saved analyses, graph review, retrieval, and questions remain available. Implement a restricted worker service before enabling hosted CI checks.
+Version 0.7 adds feature discovery and restricted Python test execution. Install and start Docker Desktop, choose **App → Set Up Test Worker**, then use **Feature discovery and restricted tests** on an analysis. Test reports and progress are saved in `test-runs/`. The default worker has Python and pytest only; extra project dependencies require a prepared image. The older combined PR-check UI remains disabled in the desktop app. See [worker setup and limitations](../workers/README.md).
 
 ## Connect AWS later
 

@@ -1,4 +1,6 @@
 :root { color-scheme: dark; --bg: #0b0e13; --panel: #121720; --line: #283241; --muted: #8b97a9; --text: #f3f6fb; --accent: #a9ef5c; --blue: #7eb8ff; }
+.feature-list { max-height: 380px; overflow-y: auto; margin: 18px 0; }
+#feature-testing { margin-bottom: 24px; }
 .saved-analyses { margin-top: 20px; padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); scroll-margin-top: 24px; }
 .saved-list { max-height: 320px; overflow-y: auto; display: grid; gap: 8px; margin-top: 12px; }
 .saved-repository { padding: 14px; text-align: left; background: #0e131b; color: var(--text); border: 1px solid var(--line); overflow-wrap: anywhere; }
