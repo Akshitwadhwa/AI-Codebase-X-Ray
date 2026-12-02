@@ -12,9 +12,9 @@ from .retrieval import RetrievalService
 class Orchestrator:
     """One request moves from the knowledge index through embedding and retrieval."""
 
-    def __init__(self, directory: Path | None = None) -> None:
+    def __init__(self, directory: Path | None = None, artifacts=None) -> None:
         self.embedding = EmbeddingService()
-        self.knowledge = KnowledgeService(directory, self.embedding)
+        self.knowledge = KnowledgeService(directory, self.embedding, artifacts)
         self.retrieval = RetrievalService(self.knowledge, self.embedding)
 
     def index(self, result: AnalysisResult) -> KnowledgeView:

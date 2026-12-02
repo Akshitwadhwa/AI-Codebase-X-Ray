@@ -71,9 +71,10 @@ def build_chunks(result: AnalysisResult) -> list[KnowledgeChunk]:
 
 
 class KnowledgeService:
-    def __init__(self, directory: Path | None = None, embedding: EmbeddingService | None = None) -> None:
+    def __init__(self, directory: Path | None = None, embedding: EmbeddingService | None = None, artifacts=None) -> None:
         self.directory = directory
         self.embedding = embedding or EmbeddingService()
+        self.artifacts = artifacts
 
     def _path(self, analysis_id: str) -> Path | None:
         if self.directory is None or not analysis_id:
@@ -94,9 +95,10 @@ class KnowledgeService:
 
     def save(self, knowledge: KnowledgeIndex) -> None:
         path = self._path(knowledge.analysis_id)
-        if path is None:
+        if path is None and self.artifacts is None:
             return
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "analysis_id": knowledge.analysis_id,
             "embedding": knowledge.embedding,
@@ -113,13 +115,21 @@ class KnowledgeService:
                 for chunk in knowledge.chunks
             ],
         }
-        path.write_text(json.dumps(payload), encoding="utf-8")
+        if self.artifacts is not None:
+            self.artifacts.put_artifact(knowledge.analysis_id, 'knowledge', payload)
+        else:
+            path.write_text(json.dumps(payload), encoding="utf-8")
 
     def load(self, analysis_id: str) -> KnowledgeIndex | None:
         path = self._path(analysis_id)
-        if path is None or not path.is_file():
-            return None
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        if self.artifacts is not None:
+            payload = self.artifacts.get_artifact(analysis_id, 'knowledge')
+            if payload is None:
+                return None
+        else:
+            if path is None or not path.is_file():
+                return None
+            payload = json.loads(path.read_text(encoding="utf-8"))
         if payload.get("embedding") != self.embedding.name:
             return None
         chunks = [

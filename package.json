@@ -1,7 +1,7 @@
 {
   "name": "ai-codebase-x-ray",
   "productName": "AI Codebase X-Ray",
-  "version": "0.7.0",
+  "version": "0.8.2",
   "private": true,
   "engines": {
     "node": ">=22.12.0"

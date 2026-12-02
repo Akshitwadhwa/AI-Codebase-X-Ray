@@ -1,5 +1,7 @@
 # Restricted feature testing
 
+Hosted mode uses a separate AWS queue, coordinator and private Fargate test task; Docker Desktop is not required by app users. Hosted mode automatically generates missing Python/JavaScript unit tests and saves source-linked code, assumptions and results. Failed inferred expectations require review. See [AWS execution, deployment and limits](../infra/TEST_EXECUTION.md). The instructions below apply to built-in local mode.
+
 ## Use in the Mac app
 
 1. Install and start Docker Desktop.
@@ -12,7 +14,7 @@ For source development, run `npm run worker:build`. The image must exist on the 
 
 ## Automation and scope
 
-Static analysis identifies module candidates and Python HTTP routes during a fresh run. Test associations use resolved imports and matching filenames. Associations are file-level, not proof that each business behaviour is covered. The existing Python suite runs once, then case results are associated with candidates. Unmatched features are never marked passed. JavaScript/TypeScript execution and AI-generated tests are not implemented yet.
+In built-in local mode, static analysis identifies module candidates and Python HTTP routes during a fresh run. Test associations use resolved imports and matching filenames. Associations are file-level, not proof that each business behaviour is covered. The existing Python suite runs once, then case results are associated with candidates. Unmatched features are never marked passed. Automatic generation and JavaScript execution are available in hosted AWS mode. TypeScript execution remains future work.
 
 A run clones a fresh checkout, records its exact SHA, stages a bounded snapshot, and analyses that snapshot. The earlier saved scan may be older. `.git`, `.env*`, known key files, binaries, and symlinks are excluded. Test outputs remain untrusted evidence, not independent certification.
 

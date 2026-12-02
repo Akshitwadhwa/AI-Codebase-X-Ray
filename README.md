@@ -2,9 +2,9 @@
 
 ## macOS desktop preview
 
-The `e-app` branch adds an installable Apple Silicon macOS app with a bundled local backend, persistent desktop history, no login, and a backend setting for a later AWS connection. See [desktop setup and build instructions](desktop/README.md). Build the installer with `npm run desktop:dmg` after installing the desktop build dependencies.
+The `e-app` branch includes an Apple Silicon macOS app with a bundled local backend and a hosted AWS mode. Version 0.8 adds a shared team access key and repository question/search history. See [desktop setup](desktop/README.md) and [AWS deployment, storage and monitoring](infra/README.md). Build the installer with `npm run desktop:dmg` after installing the desktop build dependencies.
 
-Paste a public GitHub repository in the browser. The server clones it, scans the code, and saves a structured analysis. The same page can reopen that scan, answer questions about it, review a symbol, and run pytest on a pull request. The user's device never clones the repository.
+Paste a public GitHub URL in the app or local browser UI. The backend clones it temporarily, scans the code, and saves a structured analysis. You can reopen scans, ask cited questions, inspect graphs and review impact. In AWS mode, cloning and analysis run on AWS; the Mac does not clone the repository. **Generate & run tests** creates missing Python/JavaScript unit tests automatically and executes them in a private Fargate task. Code, assumptions, results and history are saved; GitHub is not modified. Failing AI-inferred checks require review. Built-in mode uses a configured local Docker worker. See [AWS test execution and limits](infra/TEST_EXECUTION.md).
 
 ## Run locally
 
@@ -28,6 +28,8 @@ After the first installation:
 ## What you can do
 
 ### Analyze a repository
+
+The start screen contains repository entry and saved scans. Opening or scanning a repository navigates to its own workspace, with Tests / Pull request tabs and RAG Q&A first, followed by code exploration, impact analysis and activity. Use **← Repositories** to switch scans. Workspace URLs use `#/analysis/ANALYSIS_ID`, so reload and Back/Forward retain the selected scan. The hosted pull-request check remains unavailable; use the AWS test runner.
 
 Paste a public GitHub URL and choose **Analyze repository**. The server performs a shallow Git clone in a temporary directory. If Git is unavailable, it downloads a GitHub archive instead, then deletes the checkout. The scan covers Python, JavaScript, and TypeScript, using Tree-sitter for classes, functions, methods, imports, tests, and `CONTAINS`, `IMPORTS`, `CALLS`, and `INHERITS` relationships.
 
@@ -57,11 +59,13 @@ The page shows the pull request title, author, state, and head → base (or ref 
 
 ## How data is stored
 
-Analyses are JSON files under `data/analyses/` (ignored by Git). There is no database.
+In local browser mode, analyses are JSON files under `data/analyses/` (ignored by Git). The desktop built-in mode uses its Application Support folder. In AWS mode, private S3 stores these artifacts and DynamoDB stores metadata and repository/device history pointers.
 
 - `{id}.json` is the analysis.
 - `{id}.graph.json` is a graph cache. NetworkX is built from that JSON.
 - `{id}.knowledge.json` holds document, import, and symbol chunks with local-hash vectors (`local-hash-v1`). Retrieval ranks those chunks by cosine similarity.
+
+Questions, answers with citations, retrieval searches, symbol searches and impact requests are recorded by repository and device. The activity panel reopens that history across scans of the same repository. There is no per-user login; device pseudonyms are not authenticated account isolation. See [cloud data handling](infra/README.md).
 
 ## Model providers
 

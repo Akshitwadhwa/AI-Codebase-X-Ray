@@ -1,9 +1,11 @@
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain, net: electronNet } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
+const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { normalizeConfig } = require('./config.cjs');
+const { backendHeaders } = require('./request-headers.cjs');
 
 let mainWindow, settingsWindow, backend, backendUrl;
 let stopping = false;
@@ -22,7 +24,7 @@ function readConfig() {
 
 function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) return settingsWindow.focus();
-  settingsWindow = new BrowserWindow({ width: 620, height: 470, resizable: false,
+  settingsWindow = new BrowserWindow({ width: 620, height: 620, resizable: false,
     title: 'Backend Settings', parent: mainWindow,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
@@ -76,7 +78,7 @@ async function waitForBackend(origin, local) {
   const deadline = Date.now() + (local ? 60000 : 15000);
   do {
     try {
-      const response = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(2500) });
+      const response = await electronNet.fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(2500) });
       const body = await response.json();
       if (response.ok && body.service === 'AI Codebase X-Ray' && body.status === 'ok') return;
     } catch {}
@@ -90,6 +92,12 @@ async function launch() {
   const config = readConfig();
   if (config.mode === 'remote') {
     backendUrl = config.backendUrl;
+    // Use encrypted DNS for public AWS endpoints when a router has stale records.
+    // This changes only this application's resolver, not macOS network settings.
+    if (/\.ecs\.[a-z0-9-]+\.on\.aws$/.test(new URL(backendUrl).hostname)) {
+      app.configureHostResolver({ secureDnsMode: 'automatic',
+        secureDnsServers: ['https://cloudflare-dns.com/dns-query'] });
+    }
   } else {
     const port = await freePort();
     backendUrl = `http://127.0.0.1:${port}`;
@@ -110,6 +118,17 @@ async function launch() {
       }
     });
   }
+  const clientPath = path.join(dataDir, 'client-id');
+  let clientId = fs.existsSync(clientPath) ? fs.readFileSync(clientPath, 'utf8').trim() : '';
+  if (!/^[a-f0-9]{32}$/.test(clientId)) {
+    clientId = randomUUID().replaceAll('-', '');
+    fs.writeFileSync(clientPath, clientId, { mode: 0o600 });
+  }
+  mainWindow.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = backendHeaders(details.requestHeaders, details.url, backendUrl, clientId,
+      config.mode === 'remote' ? config.accessKey : undefined);
+    callback({ requestHeaders: headers });
+  });
   await waitForBackend(backendUrl, config.mode === 'local');
   await mainWindow.loadURL(backendUrl);
   if (smoke) {
@@ -122,10 +141,57 @@ async function launch() {
         document.querySelector('#feature-testing').scrollIntoView();
       })()`);
       await new Promise(resolve => setTimeout(resolve, 500));
+      if (process.env.XRAY_SMOKE_RUN_TESTS === '1') {
+        await mainWindow.webContents.executeJavaScript(`(async () => {
+          const button = document.querySelector('#feature-run');
+          if (button.disabled) throw new Error('AWS test run button is disabled');
+          button.click();
+          const deadline = Date.now() + 600000;
+          let sawNewRun = false;
+          while (Date.now() < deadline) {
+            const text = document.querySelector('#feature-status').textContent;
+            if (/^Run (queued|cloning|discovering|generating|starting|testing)\\./.test(text)) sawNewRun = true;
+            if (sawNewRun && text.startsWith('Run completed.')) return;
+            if (sawNewRun && ${process.env.XRAY_SMOKE_ACCEPT_REVIEW === '1'} && text.startsWith('Run review_required.')) return;
+            if (sawNewRun && /^Run (failed|generation_failed|review_required|no_tests|cancelled|timed_out|interrupted)\\./.test(text)) throw new Error(text);
+            await new Promise(resolve => setTimeout(resolve, 500));
+          }
+          throw new Error('App-to-Fargate smoke test exceeded its deadline');
+        })()`);
+      }
     }
-    const result = await mainWindow.webContents.executeJavaScript(`(async () => ({title: document.title, hasAnalyze: !!document.querySelector('#analyze-form'), hasSaved: !!document.querySelector('#saved-analyses'), historyStatus: (await fetch('/api/analyses')).status}))()`);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const health = await (await fetch('/api/health')).json();
+      const providers = await (await fetch('/api/providers')).json();
+      return {title: document.title, hasAnalyze: !!document.querySelector('#analyze-form'),
+        hasSaved: !!document.querySelector('#saved-analyses'), historyStatus: (await fetch('/api/analyses')).status,
+        cloud: health.cloud, providers: providers.filter(p => p.configured).map(p => p.id),
+        ciDisabled: document.querySelector('#ci-button').disabled, graphModule: !!window.XRayGraph,
+        featureStatus: document.querySelector('#feature-status').textContent,
+        generatedSuites: document.querySelectorAll('#generated-tests details').length,
+        featureRunLabel: document.querySelector('#feature-run').textContent,
+        featureRunDisabled: document.querySelector('#feature-run').disabled,
+        testingAvailable: (await (await fetch('/api/testing/status')).json()).available};
+    })()`);
     fs.writeFileSync(path.join(dataDir, 'smoke-result.json'), JSON.stringify(result, null, 2));
     if (!result.hasAnalyze || !result.hasSaved || result.historyStatus !== 200) throw new Error('Desktop smoke test failed');
+    if (result.cloud && !result.ciDisabled) throw new Error('Cloud UI did not disable unsupported test execution');
+    const testsFinished = process.env.XRAY_SMOKE_RUN_TESTS === '1' && result.featureStatus.startsWith('Run completed.');
+    const hasRunReport = result.featureStatus.startsWith('Run ');
+    if (result.cloud && analysis && !testsFinished && !hasRunReport && !result.featureStatus.startsWith('AWS test execution is ')) {
+      throw new Error('Cloud feature-testing panel did not explain the AWS worker status');
+    }
+    const activeRun = /^Run (queued|cloning|discovering|generating|starting|testing)\./.test(result.featureStatus);
+    if (result.cloud && analysis && result.testingAvailable && result.featureRunDisabled && !activeRun) {
+      throw new Error('Configured AWS test execution did not enable the run button');
+    }
+    if (process.env.XRAY_SMOKE_EXPECT_TEST_STATUS && !result.featureStatus.startsWith(`Run ${process.env.XRAY_SMOKE_EXPECT_TEST_STATUS}.`)) {
+      throw new Error('The app did not display the expected saved test result');
+    }
+    if (process.env.XRAY_SMOKE_EXPECT_GENERATED === '1' && !result.generatedSuites) {
+      throw new Error('The app did not display the saved generated test code');
+    }
     const screenshot = await mainWindow.webContents.capturePage();
     fs.writeFileSync(path.join(dataDir, 'smoke.png'), screenshot.toPNG());
     app.quit();

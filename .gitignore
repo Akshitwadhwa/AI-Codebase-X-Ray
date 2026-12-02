@@ -1,12 +1,33 @@
 .venv/
-.env
+# Local configuration and credentials; keep only the sanitized template.
+.env*
+*.env
+!.env.example
+.aws/
+.git-credentials
+desktop-config.json
+*.pem
+*.key
+*.p12
+*.pfx
 __pycache__/
 *.py[cod]
 .pytest_cache/
-data/analyses/
-data/test-runs/
+# Repository snapshots, generated tests, databases and saved user history.
+data/
+# Account-specific deployment state and live verification reports.
+infra/.deployment.json
+infra/.verification.json
+infra/.test-deployment.json
+infra/.test-verification.json
+infra/.test-api-verification.json
+infra/.ui-image*.json
 .DS_Store
 node_modules/
+*.log
+*.dmg
+*.blockmap
+*.app/
 desktop/build/
 desktop/backend-dist/
 desktop/release/

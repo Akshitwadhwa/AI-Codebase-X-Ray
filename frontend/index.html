@@ -4,40 +4,84 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI Codebase X-Ray</title>
-    <link rel="stylesheet" href="/styles.css?v=10" />
+    <link rel="stylesheet" href="/styles.css?v=11" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reactflow@11.11.4/dist/style.css" />
   </head>
   <body>
     <main class="shell">
-      <header class="hero">
-        <div class="eyebrow"><span class="pulse"></span> PHASE 2 · IMPACT REVIEW</div>
-        <h1>See inside any codebase.</h1>
-        <p>Paste a public GitHub repository, or open a saved analysis. X-Ray maps the structure, then shows the file, class, callers, imports, tests, and files to review for a symbol you select.</p>
-        <form id="analyze-form" class="searchbar">
-          <input id="repository-url" type="url" required placeholder="https://github.com/owner/repository" value="https://github.com/psf/requests" />
-          <button id="analyze-button" type="submit">Analyze repository <span>→</span></button>
-        </form>
-        <form id="open-form" class="searchbar open-form">
-          <input id="open-id" placeholder="Saved analysis id" maxlength="12" spellcheck="false" />
-          <button class="ghost" type="submit">Open saved analysis</button>
-        </form>
-        <section id="saved-analyses" class="saved-analyses hidden" aria-labelledby="saved-heading">
-          <div class="panel-title"><h3 id="saved-heading">Previously scanned repositories</h3><button id="refresh-saved" class="ghost" type="button">Refresh</button></div>
+      <section id="home-screen" aria-labelledby="home-heading">
+        <header class="hero">
+          <h1 id="home-heading" tabindex="-1">See inside any codebase.</h1>
+          <p>Enter a public GitHub repository or pick a saved scan to open its workspace.</p>
+          <div id="home-entry-slot">
+            <div id="repository-entry">
+              <form id="analyze-form" class="searchbar">
+                <label class="sr-only" for="repository-url">GitHub repository URL</label>
+                <input id="repository-url" type="url" required placeholder="https://github.com/owner/repository" spellcheck="false" />
+                <button id="analyze-button" type="submit">Analyze repository <span>→</span></button>
+              </form>
+            </div>
+          </div>
+          <div id="home-status-slot"><p id="status" class="status" role="status" aria-live="polite">Ready for a repository URL.</p></div>
+        </header>
+        <section id="saved-analyses" class="saved-analyses" aria-labelledby="saved-heading">
+          <div class="panel-title"><h3 id="saved-heading">Saved scans</h3><button id="refresh-saved" class="ghost" type="button">Refresh</button></div>
           <p id="saved-status" class="status" role="status"></p>
           <div id="saved-list" class="saved-list"></div>
+          <details class="saved-id-entry"><summary>Open by analysis ID</summary>
+            <form id="open-form" class="searchbar open-form">
+              <label class="sr-only" for="open-id">Saved analysis ID</label>
+              <input id="open-id" placeholder="Saved analysis ID" maxlength="12" spellcheck="false" />
+              <button class="ghost" type="submit">Open saved analysis</button>
+            </form>
+          </details>
         </section>
-        <p id="status" class="status" role="status">Ready for a repository URL.</p>
-      </header>
+      </section>
 
-      <section id="ci-check" class="ci-check">
+      <section id="workspace" class="hidden" aria-labelledby="repo-name">
+        <header class="workspace-header">
+          <div class="workspace-topline"><button id="back-to-repositories" type="button" class="ghost">← Repositories</button><span>AI Codebase X-Ray</span></div>
+          <div class="workspace-title-row">
+            <div><h1 id="repo-name" tabindex="-1"></h1><p id="analysis-id" class="saved-id"></p></div>
+            <div class="heading-badges"><span id="primary-language" class="badge"></span><span id="branch" class="badge"></span></div>
+          </div>
+          <div id="workspace-entry-slot"></div>
+          <div id="workspace-status-slot"></div>
+          <nav class="workspace-nav" aria-label="Repository sections">
+            <button type="button" class="ghost" data-scroll="workspace-tools">Tests & RAG</button>
+            <button type="button" class="ghost" data-scroll="overview">Code overview</button>
+            <button type="button" class="ghost" data-scroll="impact">Impact map</button>
+            <button type="button" class="ghost" data-scroll="repository-activity">Activity</button>
+          </nav>
+        </header>
+        <section id="results" class="results hidden">
+          <div id="workspace-tools" class="workspace-tools">
+            <section class="testing-workspace" aria-label="Repository validation">
+              <div class="test-tabs" role="tablist" aria-label="Validation tools">
+                <button id="tests-tab" type="button" role="tab" aria-selected="true" aria-controls="tests-tab-panel">Tests</button>
+                <button id="pr-tab" type="button" class="ghost" role="tab" aria-selected="false" aria-controls="ci-check" tabindex="-1">Pull request / branch</button>
+              </div>
+              <div id="tests-tab-panel" role="tabpanel" aria-labelledby="tests-tab">
+        <section id="feature-testing" class="panel" aria-labelledby="feature-test-heading">
+          <div class="panel-title"><h3 id="feature-test-heading">Generate & run tests</h3></div>
+          <p class="status" id="feature-info">Review inferred behavior, generated checks and saved execution evidence. Passing checks do not prove complete feature coverage.</p>
+          <div class="searchbar"><button id="feature-run" type="button" disabled>Run Python tests</button><button id="feature-cancel" class="ghost" type="button" disabled>Cancel run</button><button id="feature-refresh" class="ghost" type="button">Refresh worker</button></div>
+          <p id="feature-status" class="status" role="status"></p>
+          <details class="test-detail"><summary>Previous test runs</summary><div id="feature-history" class="stack"></div></details>
+          <details class="test-detail"><summary>Feature candidates and test coverage</summary><div id="feature-list" class="feature-list"></div></details>
+          <details class="test-detail"><summary>Generated test code and downloads</summary><section id="generated-tests" class="stack" aria-label="Generated test files"></section></details>
+          <details><summary>Run evidence and logs</summary><pre id="feature-evidence" class="ci-log"></pre></details>
+        </section>
+              </div>
+<section id="ci-check" class="ci-check panel hidden" role="tabpanel" aria-labelledby="pr-tab">
         <div class="result-heading">
           <div>
             <div class="eyebrow">CI CHECK</div>
-            <h2>Run pytest on a pull request.</h2>
-            <p class="saved-id">Paste a pull request URL, or a repository URL plus a branch. The server clones that ref, runs pytest, captures the exit code, then deletes the checkout.</p>
+            <h2>Pull request / branch check.</h2>
+            <p class="saved-id">Paste a pull request URL, or a repository URL plus a branch. Availability depends on the backend. Hosted repository tests run from the Tests tab.</p>
           </div>
         </div>
-        <form id="ci-form" class="ask-form">
+        <form id="ci-form" class="ask-form"><fieldset id="ci-fields" disabled>
           <div class="searchbar">
             <input id="ci-target" required placeholder="https://github.com/owner/repository/pull/1" spellcheck="false" />
           </div>
@@ -46,26 +90,15 @@
             <input id="ci-base" placeholder="Base branch (default main)" spellcheck="false" />
             <button id="ci-button" type="submit">Run check</button>
           </div>
-        </form>
+        </fieldset></form>
         <p id="ci-status" class="status" role="status"></p>
         <div id="ci-result" class="hidden"></div>
       </section>
-
-      <section id="results" class="results hidden">
-        <section id="feature-testing" class="panel" aria-labelledby="feature-test-heading">
-          <div class="panel-title"><h3 id="feature-test-heading">Feature discovery and restricted tests</h3></div>
-          <p class="status">Review inferred features and their matching test files. The worker runs existing Python tests; it does not invent missing tests or prove complete feature coverage.</p>
-          <div class="searchbar"><button id="feature-run" type="button" disabled>Run Python tests</button><button id="feature-cancel" class="ghost" type="button" disabled>Cancel run</button><button id="feature-refresh" class="ghost" type="button">Refresh worker</button></div>
-          <p id="feature-status" class="status" role="status"></p>
-          <div id="feature-history" class="stack"></div>
-          <div id="feature-list" class="feature-list"></div>
-          <details><summary>Run evidence and logs</summary><pre id="feature-evidence" class="ci-log"></pre></details>
-        </section>
-        <div class="result-heading"><div><div class="eyebrow">ANALYSIS COMPLETE</div><h2 id="repo-name"></h2><p id="analysis-id" class="saved-id"></p></div><div class="heading-badges"><span id="primary-language" class="badge"></span><span id="branch" class="badge"></span></div></div>
-        <section id="ask" class="ask-block">
+            </section>
+        <section id="ask" class="panel ask-block">
           <div class="result-heading">
             <div>
-              <div class="eyebrow">GROUNDED QUESTIONS</div>
+              <div class="eyebrow">REPOSITORY Q&A · RAG</div>
               <h2>Ask about this repository.</h2>
               <p class="saved-id">Choose Without RAG to ask the same model twice: once with retrieved files, and once with only the repository name.</p>
             </div>
@@ -80,6 +113,9 @@
           </form>
           <div id="ask-answers"></div>
         </section>
+          </div>
+          <section id="overview" aria-labelledby="overview-heading">
+            <div class="result-heading"><div><div class="eyebrow">CODE OVERVIEW</div><h2 id="overview-heading">Explore the repository.</h2><p class="reason">Files, symbols and relationships from this saved scan.</p></div></div>
         <div id="metrics" class="metrics"></div>
         <div class="grid">
           <article class="panel"><div class="panel-title"><h3>Repository explorer</h3><span id="file-count"></span></div><div id="files" class="file-list"></div></article>
@@ -87,8 +123,8 @@
         </div>
         <article class="panel relationships"><div class="panel-title"><h3>Relationships detected</h3><span id="relationship-count"></span></div><div id="relationship-list" class="relationship-list"></div></article>
         <p id="warnings" class="warnings"></p>
-      </section>
-
+          </section>
+        </section>
       <section id="impact" class="impact hidden">
         <div class="result-heading">
           <div>
@@ -123,9 +159,13 @@
           <article class="panel relationships hidden" id="file-view"></article>
         </div>
       </section>
+        <section id="repository-activity" aria-label="Repository activity"></section>
+      </section>
     </main>
     <script type="module" src="/graph.js?v=5"></script>
-    <script src="/feature-testing.js?v=1"></script>
-    <script src="/app.js?v=10"></script>
+    <script src="/cloud-client.js?v=1"></script>
+    <script src="/feature-testing.js?v=5"></script>
+    <script src="/workspace-navigation.js?v=1"></script>
+    <script src="/app.js?v=13"></script>
   </body>
 </html>
