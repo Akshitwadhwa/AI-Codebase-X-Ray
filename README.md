@@ -2,9 +2,11 @@
 
 ## macOS desktop preview
 
-The `e-app` branch includes an Apple Silicon macOS app with a bundled local backend and a hosted AWS mode. Version 0.8 adds a shared team access key and repository question/search history. See [desktop setup](desktop/README.md) and [AWS deployment, storage and monitoring](infra/README.md). Build the installer with `npm run desktop:dmg` after installing the desktop build dependencies.
+The `main` branch includes the desktop/AWS implementation, trained semantic search and repository-wide test history. The Apple Silicon macOS app has a bundled local backend and a hosted AWS mode. Version 0.8 adds a shared team access key and repository question/search history. See [teammate setup and contribution workflow](CONTRIBUTING.md), [desktop setup](desktop/README.md) and [AWS deployment, storage and monitoring](infra/README.md). Build the installer with `npm run desktop:dmg` after installing the desktop build dependencies.
 
 Paste a public GitHub URL in the app or local browser UI. The backend clones it temporarily, scans the code, and saves a structured analysis. You can reopen scans, ask cited questions, inspect graphs and review impact. In AWS mode, cloning and analysis run on AWS; the Mac does not clone the repository. **Generate & run tests** creates missing Python/JavaScript unit tests automatically and executes them in a private Fargate task. Code, assumptions, results and history are saved; GitHub is not modified. Failing AI-inferred checks require review. Built-in mode uses a configured local Docker worker. See [AWS test execution and limits](infra/TEST_EXECUTION.md).
+
+In hosted mode, **Previous test runs** shows the latest 20 runs across saved scans of the same repository. Each entry identifies its source scan and tested commit. A report from another scan describes that revision, not the newly scanned code. Empty history and loading errors have explicit messages. Local built-in history remains scoped to its scan.
 
 ## Run locally
 
@@ -43,7 +45,9 @@ Choose a repository in **Saved scans**, or expand **Open by analysis ID**, paste
 
 After a scan, ask about the repository. The answer shows file citations. **Compare** can send the same question to a second provider, or run **Without RAG** (the same model, with only the repository name). Selecting a symbol also shows a short RAG explanation from the chosen provider.
 
-The scan keeps short excerpts of the README, `.gitignore`, dependency files, and compose files, and retrieval uses the saved knowledge chunks for the grounded answer.
+The scan keeps source-symbol snippets and short excerpts of the README, `.gitignore`, dependency files, and compose files. Retrieval uses the saved knowledge chunks for the grounded answer. Expand **Search repository code** in the RAG area to search directly in natural language and inspect source snippets with file/line citations. The interface reports the actual retrieval model and strategy; similarity scores are ranking signals, not confidence probabilities.
+
+With a configured OpenAI key, code chunks and questions use `text-embedding-3-small` embeddings (512 dimensions). This supports meaning-based search even when a question uses different words from the source. The same saved index supplies Q&A context. Without an embedding key, an explicitly labelled keyword/hash baseline remains available. A failed configured provider returns an error rather than silently switching to that baseline.
 
 ### Review a symbol
 
@@ -65,13 +69,15 @@ In local browser mode, analyses are JSON files under `data/analyses/` (ignored b
 
 - `{id}.json` is the analysis.
 - `{id}.graph.json` is a graph cache. NetworkX is built from that JSON.
-- `{id}.knowledge.json` holds document, import, and symbol chunks with local-hash vectors (`local-hash-v1`). Retrieval ranks those chunks by cosine similarity.
+- `{id}.knowledge.json` holds document, import, and symbol chunks with embedding vectors, model identity, dimensions, schema version and content fingerprint. Retrieval ranks those chunks by cosine similarity. Old or incompatible indexes rebuild on their next use; unchanged indexes are reused.
+
+The current index is bounded to 400 chunks, with source snippets capped at 5,000 UTF-8 bytes. It covers the excerpts saved by the scanner, not every line in a large repository. Vectors stay in local/S3 JSON and use exact cosine search; a separate vector database has not been introduced.
 
 Questions, answers with citations, retrieval searches, symbol searches and impact requests are recorded by repository and device. The activity panel reopens that history across scans of the same repository. There is no per-user login; device pseudonyms are not authenticated account isolation. See [cloud data handling](infra/README.md).
 
 ## Model providers
 
-The question dropdown always includes **Offline excerpts**. It also lists a cloud provider when its key is set in `.env`:
+The question dropdown always includes **Evidence excerpts (no chat model)**. This option formats retrieved evidence without a chat-model call; semantic retrieval can still call the embedding provider. The dropdown also lists a cloud chat provider when its key is set in `.env`:
 
 | Provider | Environment variable | Default model |
 | --- | --- | --- |
@@ -81,6 +87,18 @@ The question dropdown always includes **Offline excerpts**. It also lists a clou
 | Grok | `XAI_API_KEY` | `grok-3` |
 
 Keys stay on the server.
+
+Embedding configuration is separate from the chat model:
+
+```dotenv
+XRAY_EMBEDDING_PROVIDER=auto
+XRAY_EMBEDDING_MODEL=text-embedding-3-small
+XRAY_EMBEDDING_DIMENSIONS=512
+```
+
+`auto` selects OpenAI when `OPENAI_API_KEY` exists, otherwise the hash baseline. Set `XRAY_EMBEDDING_PROVIDER=hash` for fully local retrieval, or `openai` to require trained embeddings. Trained retrieval defaults to `semantic`; optional `XRAY_RETRIEVAL_STRATEGY=hybrid` combines semantic ranking with exact token matches. Changing the model/dimensions invalidates the saved vector cache. Indexed excerpts and search queries are sent to OpenAI when using that provider; the API key stays on the backend (AWS Secrets Manager in hosted mode).
+
+The [retrieval experiment](eval/semantic_search_results.md) compares the hash baseline, trained semantic search and hybrid search on ten labelled synthetic cases. Reproduce it with `python -m eval.run_retrieval_eval` and a configured OpenAI key. This small fixture is an initial comparison, not a general accuracy claim.
 
 To score a name-only baseline against the scan-backed answer:
 

@@ -38,6 +38,7 @@ from .models import (
 )
 from .providers import ProviderError, configured_providers
 from .services.orchestrator import Orchestrator
+from .services.embedding import EmbeddingError
 from .store import InvalidAnalysisId, InvalidFilePath, safe_relative_path
 from .services.features import discover_features
 from .services.sandbox import worker_status
@@ -83,7 +84,10 @@ def start_feature_tests(analysis_id: str):
 @router.get('/api/analyses/{analysis_id}/test-runs')
 def feature_test_history(analysis_id: str):
     _load_analysis(analysis_id)
-    return _test_jobs().list(analysis_id)
+    try:
+        return _test_jobs().list(analysis_id)
+    except RepositoryError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
 
 
 @router.get('/api/test-runs/{run_id}')
@@ -261,13 +265,21 @@ def get_analysis(analysis_id: str) -> AnalysisResult:
 
 @router.get("/api/analyses/{analysis_id}/knowledge", response_model=KnowledgeView)
 def get_knowledge(analysis_id: str) -> KnowledgeView:
-    return _orchestrator().index(_load_analysis(analysis_id))
+    try:
+        return _orchestrator().index(_load_analysis(analysis_id))
+    except EmbeddingError as error:
+        raise HTTPException(503, detail=str(error)) from error
 
 
 @router.post("/api/analyses/{analysis_id}/retrieve", response_model=RetrievalResponse)
 def retrieve_analysis(analysis_id: str, request: RetrievalRequest, http_request: Request) -> RetrievalResponse:
     result = _load_analysis(analysis_id)
-    response = _orchestrator().retrieve(result, request.question.strip(), request.k)
+    if not request.question.strip():
+        raise HTTPException(400, detail='Enter a search question')
+    try:
+        response = _orchestrator().retrieve(result, request.question.strip(), request.k)
+    except EmbeddingError as error:
+        raise HTTPException(503, detail=str(error)) from error
     _record(result, http_request, 'search', response.model_dump())
     return response
 

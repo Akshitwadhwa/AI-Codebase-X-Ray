@@ -66,7 +66,7 @@ def _gemini_answer_text(body: dict) -> str:
 
 
 def configured_providers() -> list[dict[str, str | bool]]:
-    providers = [{"id": "offline", "label": "Offline excerpts", "configured": True}]
+    providers = [{"id": "offline", "label": "Evidence excerpts (no chat model)", "configured": True}]
     labels = {"openai": "GPT", "anthropic": "Claude", "gemini": "Gemini", "grok": "Grok"}
     for provider, env_name in PROVIDER_ENV.items():
         providers.append({"id": provider, "label": labels[provider], "configured": bool(os.getenv(env_name, "").strip())})

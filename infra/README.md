@@ -27,9 +27,22 @@ flowchart LR
 | CloudWatch | Request IDs, paths, status and duration; worker errors; 14-day diagnostic logs, Container Insights, dashboard and queue-age alarm. No alarm email notification is configured. |
 | ECR | ARM64 Linux images. Secrets and local data are excluded from the build. |
 
-Source checkouts are temporary and removed after scanning. Knowledge indexes currently use the project's hash vectors, not a semantic embedding model or a separate vector database. Graphs are JSON loaded through NetworkX, not Neo4j.
+Source checkouts are temporary and removed after scanning. Knowledge indexes use OpenAI `text-embedding-3-small` (512 dimensions) when the server has an OpenAI key. Without that key, the UI explicitly identifies keyword/hash retrieval. Source excerpts and queries are sent to OpenAI for embeddings; credentials stay in Secrets Manager. The same durable index powers source search and grounded Q&A. Old/model-incompatible indexes rebuild lazily; unchanged indexes are reused. Indexes are bounded to 400 excerpt chunks, stored as JSON in S3 and ranked by exact cosine search. There is no separate vector database. Graphs are JSON loaded through NetworkX, not Neo4j.
+
+Secrets Manager can also configure `XRAY_EMBEDDING_PROVIDER`, `XRAY_EMBEDDING_MODEL`, `XRAY_EMBEDDING_DIMENSIONS`, `XRAY_RETRIEVAL_STRATEGY` and `XRAY_RETRIEVAL_MIN_SCORE`. Defaults are `auto`, `text-embedding-3-small`, `512`, `semantic` for trained vectors (otherwise `lexical`), and a similarity threshold of `0.25` for trained vectors (`0.08` for hash). Redeploy after changing startup configuration. A configured embedding failure is reported; it does not silently downgrade to hash retrieval.
 
 History is grouped by repository name and a stable device pseudonym across scans. The latest 30 events are shown. S3/DynamoDB preserve it across container replacements. Device IDs are not authenticated identities: this is a shared-team preview with a shared analysis listing. A copied/changed ID is not an account security boundary. Old scans can be imported; questions asked before activity recording existed cannot be reconstructed.
+
+Hosted test history is shared by repository across scans, with the newest 20 runs shown. DynamoDB `REPO_TESTS#owner/repo` entries point to the original per-scan run metadata; S3 reports and generated suites stay in place. Batched reads use that original metadata so updates from an older test coordinator remain visible. Each UI entry identifies its scan and commit, and reports from another scan are explicitly labelled. This retains the existing shared-team access model; test history is not isolated by authenticated account.
+
+For an existing deployment, backfill repository pointers once (safe to repeat):
+
+```bash
+.venv/bin/python infra/migrate_test_history.py
+.venv/bin/python infra/migrate_test_history.py --apply
+```
+
+The first command counts existing runs without writes; `--apply` adds pointers only. It paginates saved analyses and per-scan metadata without running tests, rewriting reports or altering results.
 
 ## First deployment
 
@@ -58,12 +71,13 @@ The script creates/updates the managed ECS Express HTTPS API and independent Far
 
 Details are saved in ignored `infra/.deployment.json`. The installer contains no account credentials or team key.
 
-## Frontend-only updates without Docker Desktop
+## Source updates without Docker Desktop
 
-For HTML/CSS/JavaScript changes only, the helper below appends the frontend assets to the currently deployed image in ECR. It verifies the base config digest and retains the runtime, backend, entrypoint and dependencies. It does not execute repository code or embed local credentials. Backend, runtime or dependency changes require the normal full Docker build.
+For HTML/CSS/JavaScript changes, the helper below appends frontend assets to the currently deployed image in ECR. It verifies the base config digest and retains the runtime, backend, entrypoint and dependencies. Optional `--include-backend` also overlays Python/CJS backend source after checking that both requirements files match the base image. It does not execute repository code or embed local credentials. Runtime, dependency, resource or file-deletion changes require the normal full Docker build.
 
 ```bash
 .venv/bin/python infra/build_ui_image.py --output /private/tmp/xray-ui-image.json
+# For compatible backend source changes, add --include-backend.
 # Use the image URI recorded in that non-secret JSON:
 .venv/bin/python infra/deploy.py --image IMAGE_URI --skip-endpoint-check
 ```

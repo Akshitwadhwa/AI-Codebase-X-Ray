@@ -1,0 +1,3 @@
+-r requirements-cloud.txt
+# AWS mocks used by the cloud persistence, queue and test-history regression tests.
+moto[s3,dynamodb,sqs,secretsmanager]==5.2.6

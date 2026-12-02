@@ -1,5 +1,25 @@
 # AI Codebase X-Ray — Project Status and Next Steps
 
+## Repository-wide AWS test history — 2 December 2026
+
+Fixed empty history when reopening the same repository through a new saved scan. Hosted test history now uses repository pointers and returns the latest 20 runs across scans, with original scan/commit labels and a warning that a report from another scan applies to its tested revision. Reports, generated suites and original metadata stay in place. Batched reads use the original run metadata, including status/commit updates from the existing coordinator. Local history remains per scan. Empty results and load errors are explicit, and Refresh worker retries history without replacing a displayed report.
+
+The repeatable `infra/migrate_test_history.py --apply` migration indexes legacy runs without changing reports or executing tests. Validation: 99 Python tests passed (two optional integration tests skipped), and 14 desktop/Node checks passed. Regression coverage includes legacy migration/pagination/idempotence, repository isolation, live metadata from older workers, ordering/deduplication and UI report/empty/error states.
+
+AWS deployment completed successfully, including the CloudFormation-managed DynamoDB batch-read permission. Migration indexed 19 existing run pointers without rewriting reports. Live API and Electron checks opened the newer `budgetgurugram` scan and verified all seven repository runs, the older report's eight generated files and 26 passed / one failed result, generated-code visibility and preservation of the displayed report on refresh. Another repository's history remained isolated, and trained semantic retrieval remained available. No repository tests were initiated for this fix. Hosted desktop users receive the update on reload without a new DMG.
+
+## Trained semantic retrieval — 2 December 2026
+
+Code search and grounded Q&A now share a persisted, versioned knowledge index. With the server's OpenAI key, `text-embedding-3-small` produces 512-dimensional document/query vectors. Natural-language source search is available in the RAG panel with snippets, file/line citations and the actual model/strategy label. The hash baseline remains explicitly labelled for key-free local use; embedding-provider errors do not silently downgrade retrieval. Q&A reuses the stored index rather than rebuilding an unpersisted index on every question. Evidence excerpts require no chat model, but semantic retrieval still calls OpenAI.
+
+Index schema/model/dimension/content checks rebuild stale caches on use. Document windows and source snippets retain real line numbers. Indexes interleave symbols, documentation and imports, capped at 400 chunks and 5,000 source bytes per chunk. This is excerpt-based coverage with JSON vectors and exact cosine ranking, not full-file coverage, Chroma/FAISS or Neo4j. Optional hybrid retrieval uses reciprocal-rank fusion; semantic-only remains the default.
+
+Validation: 96 Python tests passed, two optional integration tests skipped; all 12 desktop/Node checks passed. A real Electron browser against an isolated FastAPI fixture exercised code search, cited results, repository switching and the existing workspace flow with trained embeddings. A real ten-case synthetic retrieval experiment measured first-result file hits of 8/10 for semantic retrieval versus 1/10 for the hash baseline. This small fixture is not proof of general accuracy; see `eval/semantic_search_results.md` for all metrics and reproduction.
+
+AWS rollout completed successfully using the existing AWS-managed OpenAI key; model keys remain server-only. Live checks migrated an old 101-chunk hash index to trained embeddings and verified S3 persistence/cache reuse, cited Q&A, context-free baseline and saved history. “Which routine stops the map’s ongoing motion?” retrieved `pauseMap` at `js/main.js:615`. A fresh AWS scan also built its graph and 142-chunk semantic index successfully. An Electron browser against the live endpoint verified code search and Q&A metadata. These checks did not run repository tests.
+
+The source image preserves the installed runtime/dependencies and overlays compatible backend/frontend changes after verifying requirements files. Desktop users in hosted mode receive the cloud interface on reload without a new DMG. Earlier entries describe their historical state.
+
 ## Desktop 0.8.2 repository workspace — 1 December 2026
 
 The start screen now shows repository entry and saved scans only. New and saved analyses open a separate workspace with a compact URL bar, Tests / Pull request tabs and RAG Q&A at the top. The code overview, impact map and repository activity remain below. A Repositories button returns home; hash routes preserve the selected analysis on reload and browser Back/Forward. Asynchronous responses are scoped to their selected repository so old answers, impact data and PR results cannot replace a newly opened scan. Hosted PR execution remains unavailable and explicitly disabled; AWS test generation/execution is unchanged.

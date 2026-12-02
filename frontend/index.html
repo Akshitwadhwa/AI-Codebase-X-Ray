@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI Codebase X-Ray</title>
-    <link rel="stylesheet" href="/styles.css?v=12" />
+    <link rel="stylesheet" href="/styles.css?v=13" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reactflow@11.11.4/dist/style.css" />
   </head>
   <body>
@@ -112,6 +112,17 @@
             </div>
           </form>
           <div id="ask-answers"></div>
+          <details class="test-detail" id="code-search">
+            <summary>Search repository code</summary>
+            <p class="reason">Find source evidence without asking a chat model. Semantic retrieval uses the configured embedding model; offline retrieval uses a labelled keyword/hash baseline. Results cite the saved file and lines.</p>
+            <form id="code-search-form" class="searchbar">
+              <label class="sr-only" for="code-search-query">Describe the code you want to find</label>
+              <input id="code-search-query" required maxlength="500" placeholder="Where is user identity verified?" />
+              <button id="code-search-button" type="submit">Search code</button>
+            </form>
+            <p id="code-search-status" class="status" role="status"></p>
+            <div id="code-search-results"></div>
+          </details>
         </section>
           </div>
           <section id="overview" aria-labelledby="overview-heading">
@@ -164,8 +175,9 @@
     </main>
     <script type="module" src="/graph.js?v=5"></script>
     <script src="/cloud-client.js?v=1"></script>
-    <script src="/feature-testing.js?v=5"></script>
+    <script src="/feature-testing.js?v=6"></script>
     <script src="/workspace-navigation.js?v=1"></script>
-    <script src="/app.js?v=14"></script>
+    <script src="/semantic-search.js?v=1"></script>
+    <script src="/app.js?v=15"></script>
   </body>
 </html>

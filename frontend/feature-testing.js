@@ -4,7 +4,7 @@
   const cancel = el('feature-cancel');
   const status = el('feature-status');
   const list = el('feature-list');
-  let analysisId = '', runId = '', timer, available = false, starting = false, shownRun = false;
+  let analysisId = '', runId = '', timer, available = false, starting = false, shownRun = false, cloudHistory = false;
   const active = new Set(['queued', 'cloning', 'discovering', 'generating', 'starting', 'testing']);
   const labels = { passed: 'Matching tests passed', partial: 'Some matching tests skipped', failed: 'Matching tests failed', no_matching_tests: 'Not covered by this run', unsupported: 'Runtime not supported yet', not_run: 'Not run', skipped: 'Matching tests skipped' };
   async function request(url, method = 'GET') {
@@ -41,6 +41,7 @@
       run.disabled = !available || !!runId || starting;
       const cloud = worker.mode === 'cloud' || !!(await window.XRayCloudReady);
       if (selected !== analysisId) return;
+      cloudHistory = cloud;
       run.textContent = cloud ? 'Generate & run tests' : 'Run Python tests';
       el('feature-info').textContent = cloud
         ? 'Missing Python/JavaScript tests are generated automatically, run in a restricted AWS task and saved for review. Generated checks infer behavior; they are not a complete specification or browser end-to-end coverage.'
@@ -55,13 +56,22 @@
   }
   async function history(selectLatest = false) {
     const selected = analysisId;
-    const jobs = await request(`/api/analyses/${selected}/test-runs`);
+    let jobs;
+    try { jobs = await request(`/api/analyses/${selected}/test-runs`); }
+    catch (error) {
+      if (selected === analysisId) el('feature-history').textContent = `Could not load previous test runs: ${error.message}`;
+      throw error;
+    }
     if (selected !== analysisId) return;
     el('feature-history').replaceChildren();
+    if (!jobs.length) el('feature-history').textContent = cloudHistory
+      ? 'No saved test runs for this repository yet. Generate & run tests to create the first report.'
+      : 'No saved test runs for this scan yet.';
     for (const job of jobs) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'hit';
-      button.textContent = `${new Date(job.created_at).toLocaleString()} — ${job.status} — ${job.commit_sha?.slice(0, 12) || 'awaiting checkout'}`;
+      const scan = job.analysis_id ? ` — scan ${job.analysis_id}${job.analysis_id !== selected ? ' (another scan)' : ''}` : '';
+      button.textContent = `${new Date(job.created_at).toLocaleString()} — ${job.status} — ${job.commit_sha?.slice(0, 12) || 'awaiting checkout'}${scan}`;
       button.addEventListener('click', () => { clearTimeout(timer); runId = job.id; poll(job.id, selected); });
       el('feature-history').append(button);
     }
@@ -81,7 +91,8 @@
       const preflight = job.status === 'failed' && !job.execution ? 'Tests did not start. ' : '';
       const progress = job.status === 'generating' ? 'Creating source-grounded unit tests with the configured model. ' : '';
       const generated = job.generation?.files?.length ? `${job.generation.files.length} generated test files. ` : '';
-      status.textContent = `Run ${job.status}. ${progress}${preflight}${counts}${generated}${detail} ${job.commit_sha ? `Revision: ${job.commit_sha}.` : ''}`;
+      const origin = job.analysis_id && job.analysis_id !== selected ? ` Report from another scan ${job.analysis_id}; results apply to its tested revision.` : '';
+      status.textContent = `Run ${job.status}.${origin} ${progress}${preflight}${counts}${generated}${detail} ${job.commit_sha ? `Revision: ${job.commit_sha}.` : ''}`;
       if (job.features.length) features(job.features);
       const generatedPanel = el('generated-tests');
       generatedPanel.replaceChildren();
@@ -142,9 +153,15 @@
     try { await request(`/api/test-runs/${runId}/cancel`, 'POST'); status.textContent = 'Cancellation requested. An in-flight model request or checkout may finish before cancellation takes effect.'; }
     catch (error) { status.textContent = error.message; }
   });
-  el('feature-refresh').addEventListener('click', refreshWorker);
+  el('feature-refresh').addEventListener('click', async () => {
+    const selected = analysisId;
+    const worker = await refreshWorker();
+    if (selected !== analysisId || !worker || runId || worker.cloud && !worker.available) return;
+    try { await history(!shownRun); }
+    catch (error) { if (selected === analysisId) status.textContent = error.message; }
+  });
   window.FeatureTesting = { async open(id) {
-    clearTimeout(timer); analysisId = id; runId = ''; shownRun = false; cancel.disabled = true; run.disabled = true;
+    clearTimeout(timer); analysisId = id; runId = ''; shownRun = false; cloudHistory = false; cancel.disabled = true; run.disabled = true;
     list.replaceChildren(); el('feature-evidence').textContent = ''; el('feature-history').replaceChildren(); el('generated-tests').replaceChildren();
     status.textContent = 'Discovering feature candidates…';
     if (!id) return;

@@ -54,6 +54,11 @@ summary { cursor: pointer; }
 .workspace-tools .ask-form button { min-height: 40px; }
 #ask-answers { max-height: 600px; overflow: auto; }
 #generated-tests pre { max-width: 100%; }
+#code-search .reason { margin-top: 12px; }
+#code-search-form { flex-wrap: wrap; margin-top: 14px; }
+#code-search-button { min-height: 42px; padding: 8px 12px; }
+#code-search-results { max-height: 520px; overflow: auto; }
+#code-search-results .snippet { white-space: pre-wrap; overflow-wrap: anywhere; }
 fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
 fieldset:disabled input { opacity: .6; }
 #overview, #impact, #repository-activity, #workspace-tools { scroll-margin-top: 24px; }

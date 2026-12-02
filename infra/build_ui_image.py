@@ -1,7 +1,8 @@
 """Append frontend assets to the deployed image without a local Docker daemon.
 
-Use only for frontend-only changes. Backend, runtime and dependency changes
-require the normal full-image build. Existing runtime layers/config are retained.
+Default to frontend-only changes. --include-backend permits pure source updates
+only after the frozen requirements match. Runtime, dependency, resource or file
+deletion changes require the normal full-image build.
 """
 import argparse
 from datetime import datetime, timezone
@@ -32,9 +33,32 @@ def upload(ecr, repository, payload):
     return checksum
 
 
+def verify_runtime_requirements(ecr, repository, manifest):
+    """Read the small requirements COPY layer, without extracting files."""
+    wanted = {'app/requirements.txt', 'app/requirements-cloud.txt'}
+    found = {}
+    for layer in reversed(manifest['layers']):
+        if layer['size'] > 1_000_000:
+            continue
+        url = ecr.get_download_url_for_layer(repositoryName=repository, layerDigest=layer['digest'])['downloadUrl']
+        with urllib.request.urlopen(url, timeout=30) as response:
+            data = response.read(1_000_001)
+        assert len(data) <= 1_000_000 and digest(data) == layer['digest'], 'Invalid base layer'
+        with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as archive:
+            for member in archive:
+                name = member.name.removeprefix('./').lstrip('/')
+                if name in wanted and name not in found and member.isfile() and member.size <= 65536:
+                    found[name] = archive.extractfile(member).read()
+        if set(found) == wanted:
+            break
+    if set(found) != wanted or any(found[name] != (ROOT / name.removeprefix('app/')).read_bytes() for name in wanted):
+        raise RuntimeError('Cannot prove unchanged runtime requirements; use a full image build')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', default='default')
+    parser.add_argument('--include-backend', action='store_true', help='Include pure Python/code changes, requiring unchanged dependencies')
     parser.add_argument('--output', type=Path, required=True, help='Write non-secret image evidence outside the source tree')
     args = parser.parse_args()
     deployment = json.loads((ROOT / 'infra/.deployment.json').read_text())
@@ -56,11 +80,16 @@ def main():
     assert len(config_bytes) <= 1_000_000 and digest(config_bytes) == manifest['config']['digest'], 'Invalid base config'
     config = json.loads(config_bytes)
     assert config['architecture'] == 'arm64' and config['os'] == 'linux'
+    if args.include_backend:
+        verify_runtime_requirements(ecr, repository, manifest)
     files = {}
     layer = io.BytesIO()
     with tarfile.open(fileobj=layer, mode='w') as archive:
-        for path in sorted((ROOT / 'frontend').rglob('*')):
-            if not path.is_file() or path.is_symlink() or path.suffix not in {'.html', '.css', '.js'}:
+        paths = list((ROOT / 'frontend').rglob('*'))
+        if args.include_backend:
+            paths.extend((ROOT / 'backend').rglob('*'))
+        for path in sorted(paths):
+            if not path.is_file() or path.is_symlink() or path.suffix not in {'.html', '.css', '.js', '.py', '.cjs'}:
                 continue
             content = path.read_bytes()
             name = path.relative_to(ROOT).as_posix()
@@ -75,18 +104,19 @@ def main():
     config['rootfs']['diff_ids'].append(digest(raw_layer))
     now = datetime.now(timezone.utc).isoformat()
     config['created'] = now
-    config.setdefault('history', []).append({'created': now, 'created_by': 'X-Ray frontend-only workspace update'})
+    config.setdefault('history', []).append({'created': now, 'created_by': 'X-Ray application source update' if args.include_backend else 'X-Ray frontend-only workspace update'})
     new_config = json.dumps(config, separators=(',', ':')).encode()
     config_digest = upload(ecr, repository, new_config)
     manifest['config'].update(digest=config_digest, size=len(new_config))
     media = 'application/vnd.oci.image.layer.v1.tar+gzip' if manifest.get('mediaType', '').startswith('application/vnd.oci.') else 'application/vnd.docker.image.rootfs.diff.tar.gzip'
     manifest['layers'].append({'mediaType': media, 'digest': layer_digest, 'size': len(compressed)})
-    tag = 'ui-workspace-' + uuid.uuid4().hex[:12]
+    tag = ('source-' if args.include_backend else 'ui-workspace-') + uuid.uuid4().hex[:12]
     created = ecr.put_image(repositoryName=repository, imageTag=tag,
         imageManifest=json.dumps(manifest, separators=(',', ':')), imageManifestMediaType=manifest['mediaType'])
     output = {'image': repository_uri + ':' + tag, 'base': base,
         'digest': created['image']['imageId']['imageDigest'], 'frontend_files': files,
         'runtime_preserved': True}
+    output['backend_code_included'] = args.include_backend
     args.output.write_text(json.dumps(output, indent=2))
     print('Frontend image ready:', output['image'], flush=True)
 

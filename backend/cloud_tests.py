@@ -48,13 +48,42 @@ class CloudTestJobs:
             ExpressionAttributeValues={':a': key, ':s': job['status'], ':u': timestamp()})
         self.store.db.put_item(Item={'pk': f'TESTS#{job["analysis_id"]}', 'sk': f'{job["created_at"]}#{identifier}',
             **{k: job.get(k) or '' for k in ('id', 'analysis_id', 'repository', 'status', 'created_at', 'commit_sha')}})
+        self.index_history(job)
+
+    def index_history(self, job):
+        """Repository-level pointers; reports and mutable run metadata stay in place."""
+        self.store.db.put_item(Item={'pk': f'REPO_TESTS#{job["repository"].lower()}',
+            'sk': f'{job["created_at"]}#{self.validate(job["id"])}', 'analysis_id': job['analysis_id']})
 
     def list(self, analysis_id):
         from boto3.dynamodb.conditions import Key
         self.store.validate(analysis_id)
         items = self.store.db.query(KeyConditionExpression=Key('pk').eq(f'TESTS#{analysis_id}'),
                                    ScanIndexForward=False, Limit=20, ConsistentRead=True).get('Items', [])
-        return [{k: item.get(k) for k in ('id', 'analysis_id', 'repository', 'status', 'created_at', 'commit_sha')} for item in items]
+        analysis = self.store.load_analysis(analysis_id)
+        if analysis:
+            pointers = self.store.db.query(KeyConditionExpression=Key('pk').eq(f'REPO_TESTS#{analysis.repository.lower()}'),
+                ScanIndexForward=False, Limit=20, ConsistentRead=True).get('Items', [])
+            # Read original metadata, including updates made by an older worker.
+            # Repository pointers never become stale copies of status/commit data.
+            known = {(item['pk'], item['sk']) for item in items}
+            keys = [{'pk': f'TESTS#{p["analysis_id"]}', 'sk': p['sk']} for p in pointers
+                    if (f'TESTS#{p["analysis_id"]}', p['sk']) not in known]
+            if keys:
+                pending = {self.store.db.name: {'Keys': keys, 'ConsistentRead': True}}
+                for attempt in range(3):
+                    response = self.store.db.meta.client.batch_get_item(RequestItems=pending)
+                    items.extend(response.get('Responses', {}).get(self.store.db.name, []))
+                    pending = response.get('UnprocessedKeys', {})
+                    if not pending:
+                        break
+                    time.sleep(.1 * 2 ** attempt)
+                if pending:
+                    raise RepositoryError('Could not load all previous test runs. Please refresh and try again.')
+            items = [item for item in items if item.get('repository', '').lower() == analysis.repository.lower()]
+        unique = {item['id']: item for item in items}
+        ordered = sorted(unique.values(), key=lambda item: (item['created_at'], item['id']), reverse=True)[:20]
+        return [{k: item.get(k) for k in ('id', 'analysis_id', 'repository', 'status', 'created_at', 'commit_sha')} for item in ordered]
 
     def start(self, analysis):
         if not self.queue_url:

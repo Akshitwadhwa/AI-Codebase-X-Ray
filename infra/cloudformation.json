@@ -57,7 +57,7 @@
       "Policies": [{"PolicyName": "XRayData", "PolicyDocument": {"Version": "2012-10-17", "Statement": [
         {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": {"Fn::Sub": "${Artifacts.Arn}/*"}},
         {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": {"Fn::GetAtt": ["Artifacts", "Arn"]}},
-        {"Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"], "Resource": [{"Fn::GetAtt": ["Metadata", "Arn"]}, {"Fn::Sub": "${Metadata.Arn}/index/*"}]},
+        {"Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:BatchGetItem"], "Resource": [{"Fn::GetAtt": ["Metadata", "Arn"]}, {"Fn::Sub": "${Metadata.Arn}/index/*"}]},
         {"Effect": "Allow", "Action": ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], "Resource": {"Fn::GetAtt": ["ScanQueue", "Arn"]}},
         {"Effect": "Allow", "Action": ["secretsmanager:GetSecretValue"], "Resource": {"Ref": "Secrets"}}
       ]}}]

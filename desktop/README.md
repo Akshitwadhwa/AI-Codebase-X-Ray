@@ -1,6 +1,6 @@
 # AI Codebase X-Ray for macOS
 
-Desktop preview on branch `e-app`. There is no login. The Apple Silicon DMG includes Electron, the Python runtime, FastAPI, parsers, and frontend. Users do not need to start a server or install Python. Public GitHub ingestion needs internet access; the current graph library also loads from a CDN.
+Desktop preview source is included in `main`; see [contribution setup](../CONTRIBUTING.md) for a fresh clone. There is no login. The Apple Silicon DMG includes Electron, the Python runtime, FastAPI, parsers, and frontend. Users do not need to start a server or install Python. Public GitHub ingestion needs internet access; the current graph library also loads from a CDN.
 
 ## Install
 

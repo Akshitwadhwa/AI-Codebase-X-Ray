@@ -21,6 +21,7 @@ function leaveWorkspace() {
   status.classList.remove('error');
   status.textContent = 'Choose a saved scan or enter a repository URL.';
   window.FeatureTesting?.open('');
+  window.CodeSearch?.open('');
 }
 
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[char]));
@@ -118,6 +119,7 @@ function render(data, { navigation = 'push' } = {}) {
   window.RepositoryScreens.tab('tests');
   window.RepositoryScreens.repository(data.analysis_id, { history: navigation });
   window.FeatureTesting?.open(data.analysis_id);
+  window.CodeSearch?.open(data.analysis_id);
   loadActivity(data.analysis_id);
   if (data.analysis_id) prepareImpact(data.analysis_id);
 }
@@ -242,6 +244,11 @@ document.querySelector('#ask-form').addEventListener('submit', async (event) => 
     if (id !== currentAnalysisId || request !== questionRequest) return;
     if (!response.ok) throw new Error(payload.detail || 'The question failed');
     answers.innerHTML = payload.answers.map(renderAnswer).join('');
+    if (payload.search_mode) {
+      const evidence = document.createElement('p'); evidence.className = 'reason';
+      evidence.textContent = `Grounded retrieval: ${payload.search_mode === 'semantic' ? 'semantic' : 'keyword/hash baseline'} · ${payload.embedding} · ${payload.retrieved_chunks} chunks. The Without RAG answer receives no retrieved context.`;
+      answers.prepend(evidence);
+    }
     loadActivity(id);
   } catch (error) {
     if (id !== currentAnalysisId || request !== questionRequest) return;

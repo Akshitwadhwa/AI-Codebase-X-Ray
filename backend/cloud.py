@@ -23,7 +23,9 @@ def load_cloud_secrets():
     import boto3
     values = json.loads(boto3.client('secretsmanager').get_secret_value(SecretId=arn)['SecretString'])
     allowed = {'OPENAI_API_KEY', 'OPENAI_MODEL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL',
-               'GEMINI_API_KEY', 'GEMINI_MODEL', 'XAI_API_KEY', 'XAI_MODEL', 'GITHUB_TOKEN', 'XRAY_TEAM_KEY'}
+               'GEMINI_API_KEY', 'GEMINI_MODEL', 'XAI_API_KEY', 'XAI_MODEL', 'GITHUB_TOKEN', 'XRAY_TEAM_KEY',
+               'XRAY_EMBEDDING_PROVIDER', 'XRAY_EMBEDDING_MODEL', 'XRAY_EMBEDDING_DIMENSIONS',
+               'XRAY_RETRIEVAL_STRATEGY', 'XRAY_RETRIEVAL_MIN_SCORE'}
     for key, value in values.items():
         if key in allowed and isinstance(value, str):
             os.environ[key] = value

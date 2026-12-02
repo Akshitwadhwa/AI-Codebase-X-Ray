@@ -192,6 +192,62 @@ def test_cloud_feature_api_queues_and_exposes_reports(cloud, tmp_path, monkeypat
     assert client.post(f'/api/test-runs/{identifier}/cancel').status_code == 200
 
 
+def test_repository_test_history_backfills_legacy_runs_without_changing_reports(cloud, tmp_path, monkeypatch):
+    from backend.cloud_tests import CloudTestJobs
+    from infra.migrate_test_history import migrate
+    scanned = result(tmp_path); cloud.save_analysis(scanned)
+    newer = scanned.model_copy(update={'analysis_id': '111111111111', 'repository': 'TEAM/BILLING'})
+    cloud.save_analysis(newer)
+    other = scanned.model_copy(update={'analysis_id': '222222222222', 'repository': 'team/other'})
+    cloud.save_analysis(other)
+    jobs = CloudTestJobs(cloud)
+    job = {'id': 'a' * 32, 'analysis_id': scanned.analysis_id, 'repository': scanned.repository,
+        'created_at': '2026-12-01T00:00:00+00:00', 'status': 'review_required', 'commit_sha': 'b' * 40}
+    jobs.save(job)
+    # Simulate a run saved before repository pointers existed.
+    pointer = {'pk': 'REPO_TESTS#team/billing', 'sk': job['created_at'] + '#' + job['id']}
+    cloud.db.delete_item(Key=pointer)
+    before = cloud.s3.head_object(Bucket=cloud.bucket, Key=f'test-runs/{job["id"]}/report.json')['ETag']
+    assert jobs.list(newer.analysis_id) == []
+    query = cloud.db.query
+    monkeypatch.setattr(cloud.db, 'query', lambda **kwargs: query(**{**kwargs, 'Limit': 1}))
+    assert migrate(cloud) == 1 and jobs.list(newer.analysis_id) == []
+    assert migrate(cloud, apply=True) == 1
+    assert migrate(cloud, apply=True) == 1  # Repeat safely, including paginated analysis listing.
+    assert jobs.list(newer.analysis_id)[0]['id'] == job['id']
+    assert not jobs.list(other.analysis_id)
+    assert cloud.s3.head_object(Bucket=cloud.bucket, Key=f'test-runs/{job["id"]}/report.json')['ETag'] == before
+
+
+def test_repository_history_reads_current_metadata_from_older_workers(cloud, tmp_path):
+    from backend.cloud_tests import CloudTestJobs
+    scanned = result(tmp_path); cloud.save_analysis(scanned)
+    newer = scanned.model_copy(update={'analysis_id': '111111111111'})
+    cloud.save_analysis(newer)
+    jobs = CloudTestJobs(cloud)
+    job = {'id': 'a' * 32, 'analysis_id': scanned.analysis_id, 'repository': scanned.repository,
+        'created_at': '2026-12-01T00:00:00+00:00', 'status': 'queued'}
+    jobs.save(job)
+    cloud.db.update_item(Key={'pk': 'TESTS#' + scanned.analysis_id, 'sk': job['created_at'] + '#' + job['id']},
+        UpdateExpression='SET #s=:s, commit_sha=:c', ExpressionAttributeNames={'#s': 'status'},
+        ExpressionAttributeValues={':s': 'review_required', ':c': 'b' * 40})
+    found = jobs.list(newer.analysis_id)
+    assert found[0]['status'] == 'review_required' and found[0]['commit_sha'] == 'b' * 40
+
+
+def test_repository_history_deduplicates_and_limits_newest_runs_across_scans(cloud, tmp_path):
+    from backend.cloud_tests import CloudTestJobs
+    scanned = result(tmp_path); cloud.save_analysis(scanned)
+    newer = scanned.model_copy(update={'analysis_id': '111111111111'})
+    cloud.save_analysis(newer)
+    jobs = CloudTestJobs(cloud)
+    for i in range(1, 25):
+        jobs.save({'id': f'{i:032x}', 'analysis_id': scanned.analysis_id if i % 2 else newer.analysis_id,
+            'repository': scanned.repository, 'status': 'completed', 'created_at': f'2026-11-{i:02}T00:00:00+00:00'})
+    found = jobs.list(newer.analysis_id)
+    assert [r['id'] for r in found] == [f'{i:032x}' for i in range(24, 4, -1)]
+
+
 @pytest.mark.parametrize('execution_status,expected_status', [('completed', 'completed'), ('failed', 'review_required')])
 def test_missing_tests_are_generated_without_copying_large_datasets(cloud, tmp_path, monkeypatch, execution_status, expected_status):
     from subprocess import CompletedProcess

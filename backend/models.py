@@ -89,6 +89,10 @@ class ModelAnswer(BaseModel):
 class AskResponse(BaseModel):
     question: str
     answers: list[ModelAnswer]
+    embedding: str | None = None
+    search_mode: str | None = None
+    retrieval_strategy: str | None = None
+    retrieved_chunks: int = 0
 
 
 class RetrievedChunk(BaseModel):
@@ -98,6 +102,8 @@ class RetrievedChunk(BaseModel):
     kind: str
     text: str
     score: float
+    rank_score: float | None = None
+    match_source: list[str] = Field(default_factory=list)
 
 
 class RetrievalRequest(BaseModel):
@@ -109,6 +115,8 @@ class RetrievalResponse(BaseModel):
     question: str
     embedding: str
     chunks: list[RetrievedChunk]
+    search_mode: str = 'hash'
+    strategy: str = 'lexical'
 
 
 class KnowledgeView(BaseModel):
@@ -118,6 +126,7 @@ class KnowledgeView(BaseModel):
     documents: int
     chunks: int
     paths: list[str]
+    search_mode: str = 'hash'
 
 
 class GraphNode(BaseModel):

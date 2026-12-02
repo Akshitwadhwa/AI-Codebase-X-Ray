@@ -40,6 +40,10 @@ app.whenReady().then(async()=>{
   await wait("document.querySelector('#ask-provider option[value=offline]')",'Q&A provider loaded');
   await js("document.querySelector('#ask-provider').value='offline';document.querySelector('#ask-question').value='What functions are in this repository?';document.querySelector('#ask-form').requestSubmit()");
   await wait("document.querySelector('#ask-answers .answer')",'offline RAG still works in the workspace');
+  await js("document.querySelector('#code-search').open=true;document.querySelector('#code-search-query').value='health';document.querySelector('#code-search-form').requestSubmit()");
+  await wait("document.querySelector('#code-search-results .evidence')",'code search returns cited results');
+  assert.match(await js("document.querySelector('#code-search-status').textContent"), /baseline|Semantic/);
+  assert.match(await js("document.querySelector('#code-search-results').textContent"), /backend\/main.py/);
   await js("document.querySelector('#symbol-query').value='health';document.querySelector('#symbol-form').requestSubmit()");
   await wait("!document.querySelector('#impact-body').classList.contains('hidden') && document.querySelector('#impact-summary').textContent.includes('health')",'impact analysis still works below the workspace tools');
   await js("document.querySelector('[data-scroll=impact]').click()");
@@ -53,6 +57,7 @@ app.whenReady().then(async()=>{
   await js("document.querySelector('[data-analysis-id=bbbbbbbbbbbb]').click()");
   await wait("document.querySelector('#repo-name').textContent==='demo/node-store' && !document.querySelector('#workspace').classList.contains('hidden')",'second repository opens');
   assert.equal(await js("document.querySelector('#ask-answers').textContent"),'');
+  assert.equal(await js("document.querySelector('#code-search-results').textContent"),'');
   assert.equal(await js(visible('impact-body')),false);
   await reload();
   await wait("document.querySelector('#repo-name').textContent==='demo/node-store' && !document.querySelector('#workspace').classList.contains('hidden')",'reloading deep workspace link restores saved scan');

@@ -1,0 +1,12 @@
+[
+  {"path":"identity.py","code":"import hmac\n\ndef check_pair(identifier, supplied, records):\n    stored_digest = records.get(identifier)\n    return stored_digest is not None and hmac.compare_digest(stored_digest, supplied)\n","question":"How does the program decide whether someone may sign in?"},
+  {"path":"retention.py","code":"def prune(directory, now, ttl):\n    for entry in directory.iterdir():\n        if now - entry.stat().st_mtime > ttl:\n            entry.unlink()\n","question":"Where are stale temporary files removed automatically?"},
+  {"path":"delivery.py","code":"import time\n\ndef call_with_retry(send, payload):\n    for attempt in range(3):\n        try:\n            return send(payload)\n        except ConnectionError:\n            if attempt == 2:\n                raise\n            time.sleep(2 ** attempt)\n","question":"How are transient connection failures handled before giving up?"},
+  {"path":"invoice.py","code":"def grand_total(lines, rate):\n    subtotal = sum(price * quantity for price, quantity in lines)\n    return round(subtotal * (1 + rate), 2)\n","question":"Which routine calculates the bill including sales tax?"},
+  {"path":"schema.py","code":"from datetime import datetime\n\ndef coerce(raw):\n    return datetime.strptime(raw, '%d/%m/%Y').date()\n","question":"Where is a day/month/year string turned into a date?"},
+  {"path":"membership.py","code":"def can_view(actor):\n    allowed = {'maintainer', 'reviewer'}\n    return bool(set(actor.groups) & allowed)\n","question":"How is access restricted to people with the required roles?"},
+  {"path":"memo.py","code":"def resolve(key, cache, fetch):\n    if key not in cache:\n        cache[key] = fetch(key)\n    return cache[key]\n","question":"What avoids requesting the same result twice?"},
+  {"path":"routing.py","code":"def page(rows, cursor, size):\n    return rows[cursor:cursor + size], cursor + size\n","question":"Where does the API return a small slice of a longer result list?"},
+  {"path":"guard.py","code":"def accept(blob, limit):\n    if len(blob) > limit:\n        raise ValueError('payload too large')\n    return blob\n","question":"How is an oversized request rejected?"},
+  {"path":"lifecycle.py","code":"import json\n\ndef save(document, path):\n    pending = path.with_suffix('.pending')\n    pending.write_text(json.dumps(document))\n    pending.replace(path)\n","question":"How are writes made atomically so incomplete output is never exposed?"}
+]

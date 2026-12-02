@@ -47,13 +47,14 @@ def _line_hits(text: str, terms: set[str], limit: int = 12) -> list[tuple[int, s
     return hits
 
 
-def _vector_lines(result: AnalysisResult, question: str) -> list[str]:
-    from .services.orchestrator import Orchestrator
-
+def _vector_lines(result: AnalysisResult, question: str, retrieved=None) -> list[str]:
+    if retrieved is None:
+        from .services.orchestrator import Orchestrator
+        retrieved = Orchestrator().retrieve(result, question).chunks
     lines: list[str] = []
-    for chunk in Orchestrator().retrieve(result, question).chunks:
+    for chunk in retrieved:
         for offset, line in enumerate(chunk.text.splitlines()):
-            if line.strip():
+            if line.strip() and chunk.start_line + offset <= chunk.end_line:
                 lines.append(f"[{chunk.path}:{chunk.start_line + offset}] {line.strip()}")
     return lines
 
@@ -227,9 +228,13 @@ def _with_topic_facts(answer: ModelAnswer, result: AnalysisResult, question: str
     return ModelAnswer(answer=facts.answer, citations=facts.citations, provider=answer.provider, refused=False, mode=answer.mode)
 
 
-def pack_context(result: AnalysisResult, question: str, baseline: bool = False) -> str:
+def pack_context(result: AnalysisResult, question: str, baseline: bool = False, retrieved=None, semantic=False) -> str:
     if baseline:
         return f"Repository: {result.repository}\nNo source files, documents, or symbols were provided.\nQuestion: {question}"
+    if retrieved is None:
+        from .services.orchestrator import Orchestrator
+        retrieval = Orchestrator().retrieve(result, question)
+        retrieved, semantic = retrieval.chunks, retrieval.search_mode == 'semantic'
     terms = question_terms(question)
     lines = [
         f"Repository: {result.repository}",
@@ -242,11 +247,19 @@ def pack_context(result: AnalysisResult, question: str, baseline: bool = False) 
     ]
     seen: set[str] = set()
     topic_lines = _gitignore_lines(result) if _asks_about_gitignore(question) else []
-    for line in [*topic_lines, *_stack_lines(result), *_vector_lines(result, question)]:
+    vector_lines = _vector_lines(result, question, retrieved)
+    if semantic and vector_lines:
+        lines.extend(['Retrieved source evidence (semantic):', *vector_lines, 'End retrieved evidence.'])
+        seen.update(vector_lines)
+    for line in [*topic_lines, *(vector_lines if not semantic else [])]:
         if line not in seen:
             seen.add(line)
             lines.append(line)
-    if len(lines) > 8:
+    for line in _stack_lines(result) if _asks_about_backend(question) else []:
+        if line not in seen:
+            seen.add(line)
+            lines.append(line)
+    if semantic or len(lines) > 8:
         return "\n".join(lines)[:12000]
     for document in result.documents:
         hits = _line_hits(document.text, terms) or [(number, line.strip()) for number, line in enumerate(document.text.splitlines()[:8], 1) if line.strip()]
@@ -350,14 +363,21 @@ def offline_answer(prompt: str, mode: str) -> ModelAnswer:
     citations: list[Citation] = []
     evidence: list[tuple[str, int, str]] = []
     seen: set[tuple[str, int | None]] = set()
+    semantic_evidence = False
     for line in prompt.splitlines():
+        if line == 'Retrieved source evidence (semantic):':
+            semantic_evidence = True
+            continue
+        if line == 'End retrieved evidence.':
+            semantic_evidence = False
+            continue
         match = re.match(r"\[([^:\]]+):(\d+)\]\s*(.*)", line)
         if not match:
             continue
         path, line_no, text = match.group(1), int(match.group(2)), match.group(3).strip()
         if path == "scan-summary":
             continue
-        if terms and not any(term in text.lower() or term in path.lower() for term in terms):
+        if not semantic_evidence and terms and not any(term in text.lower() or term in path.lower() for term in terms):
             continue
         key = (path, line_no)
         if key in seen:
@@ -372,8 +392,8 @@ def offline_answer(prompt: str, mode: str) -> ModelAnswer:
     return ModelAnswer(answer=_offline_prose(question, evidence), citations=citations, provider="offline", refused=False, mode=mode)
 
 
-def answer_question(result: AnalysisResult, question: str, provider: str, compare_with: str | None = None) -> AskResponse:
-    grounded = pack_context(result, question, baseline=False)
+def answer_question(result: AnalysisResult, question: str, provider: str, compare_with: str | None = None, *, context: str | None = None) -> AskResponse:
+    grounded = context if context is not None else pack_context(result, question, baseline=False)
     answers = [lengthen_grounded(_with_topic_facts(complete(provider, grounded, "grounded"), result, question), grounded)]
     if compare_with == "without-rag":
         answers.append(answer_baseline(result, question, provider))
