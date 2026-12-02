@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import os
 import json
-import secrets
 import time
 import uuid
 from pathlib import Path
@@ -16,14 +15,13 @@ from fastapi.responses import JSONResponse
 
 from .gateway import router
 from .store import NetworkXGraphStore
+from fastapi import HTTPException
 
 load_dotenv(os.environ.get("XRAY_ENV_FILE") or None)
 CLOUD = os.getenv('XRAY_CLOUD') == '1'
 if CLOUD:
     from .cloud import CloudStore, load_cloud_secrets
     load_cloud_secrets()
-    if not os.getenv('XRAY_TEAM_KEY'):
-        raise RuntimeError('Cloud mode requires a team access key in Secrets Manager')
 logging.basicConfig(level=logging.INFO, format="%(message)s" if CLOUD else "%(levelname)s %(name)s: %(message)s")
 app = FastAPI(title="AI Codebase X-Ray", version="0.8.0", description="Gateway in front of knowledge, embedding, retrieval, graph, and git services")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -36,10 +34,31 @@ store = CloudStore(ANALYSIS_DIR) if CLOUD else NetworkXGraphStore(ANALYSIS_DIR)
 async def request_monitoring(request, call_next):
     started = time.monotonic()
     request_id = uuid.uuid4().hex
+    context = None
     if CLOUD and request.url.path.startswith('/api/') and request.url.path != '/api/health':
-        if not secrets.compare_digest(request.headers.get('x-xray-access-key', '').encode(), os.environ['XRAY_TEAM_KEY'].encode()):
-            return JSONResponse({'detail': 'A valid team access key is required. Configure it in the desktop Backend Settings.'}, status_code=401)
-    response = await call_next(request)
+        from .workspaces import WorkspaceService, current_workspace
+        service = WorkspaceService(store.db)
+        try:
+            if request.url.path == '/api/workspaces' and request.method == 'POST':
+                address = request.headers.get('x-forwarded-for', request.client.host if request.client else 'unknown').split(',')[-1].strip()
+                import hashlib
+                service.consume('IP#' + hashlib.sha256(address.encode()).hexdigest(), 'register', 20, 60)
+                service.consume('GLOBAL', 'register', 200, 86400)
+            else:
+                workspace = service.authenticate(request.headers.get('authorization', ''))
+                context = current_workspace.set(workspace)
+                if request.method == 'POST':
+                    path = request.url.path
+                    if path == '/api/scan-jobs': service.consume(workspace, 'scans', 30, 86400)
+                    elif path.endswith('/test-runs'): service.consume(workspace, 'tests', 10, 86400)
+                    elif path.endswith(('/ask', '/explain', '/retrieve')): service.consume(workspace, 'model', 300, 86400)
+        except HTTPException as error:
+            if context is not None: current_workspace.reset(context)
+            return JSONResponse({'detail': error.detail}, status_code=error.status_code, headers=error.headers)
+    try:
+        response = await call_next(request)
+    finally:
+        if context is not None: current_workspace.reset(context)
     response.headers['X-Request-ID'] = request_id
     # Hosted UI updates must not leave the desktop client on an obsolete script.
     response.headers['Cache-Control'] = 'no-store'

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain, net: electronNet } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain, net: electronNet, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
@@ -7,8 +7,10 @@ const { spawn } = require('node:child_process');
 const { normalizeConfig } = require('./config.cjs');
 const { backendHeaders } = require('./request-headers.cjs');
 const { defaultConfig, needsCloudSetup } = require('./cloud-defaults.cjs');
+const {connectWorkspace} = require('./workspace.cjs');
 
 let mainWindow, settingsWindow, backend, backendUrl;
+let workspace;
 let stopping = false;
 let buildingWorker = false;
 const smoke = process.argv.includes('--smoke-test');
@@ -143,12 +145,17 @@ async function launch() {
     clientId = randomUUID().replaceAll('-', '');
     fs.writeFileSync(clientPath, clientId, { mode: 0o600 });
   }
+  await waitForBackend(backendUrl, config.mode === 'local');
+  if (config.mode === 'remote') {
+    workspace = await connectWorkspace({origin: backendUrl, dataDir, installationId: clientId,
+      safeStorage, fetch: electronNet.fetch.bind(electronNet)});
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), {mode: 0o600});
+  }
   mainWindow.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = backendHeaders(details.requestHeaders, details.url, backendUrl, clientId,
-      config.mode === 'remote' ? config.accessKey : undefined);
+      workspace?.access_token);
     callback({ requestHeaders: headers });
   });
-  await waitForBackend(backendUrl, config.mode === 'local');
   await mainWindow.loadURL(backendUrl);
   if (smoke) {
     const analysis = process.env.XRAY_SMOKE_ANALYSIS_ID;
@@ -193,6 +200,9 @@ async function launch() {
         featureRunDisabled: document.querySelector('#feature-run').disabled,
         testingAvailable: (await (await fetch('/api/testing/status')).json()).available};
     })()`);
+    Object.assign(result, {cloudOnly: process.platform === 'win32', setupRequired: false,
+      workspaceAutoSetup: !!workspace, workspaceId: workspace?.workspace_id,
+      secureCredentialStored: fs.existsSync(path.join(dataDir, 'workspace-credentials.json'))});
     fs.writeFileSync(path.join(dataDir, 'smoke-result.json'), JSON.stringify(result, null, 2));
     if (!result.hasAnalyze || !result.hasSaved || result.historyStatus !== 200) throw new Error('Desktop smoke test failed');
     if (result.cloud && !result.ciDisabled) throw new Error('Cloud UI did not disable unsupported test execution');

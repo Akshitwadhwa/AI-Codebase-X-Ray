@@ -51,7 +51,9 @@ def main():
             response = store.sqs.receive_message(QueueUrl=store.queue_url, MaxNumberOfMessages=1,
                 WaitTimeSeconds=20, VisibilityTimeout=900)
             for message in response.get('Messages', []):
-                process_job(store, json.loads(message['Body'])['id'])
+                body = json.loads(message['Body'])
+                scoped = store.for_workspace(body['workspace_id']) if body.get('workspace_id') else store
+                process_job(scoped, body['id'])
                 store.sqs.delete_message(QueueUrl=store.queue_url, ReceiptHandle=message['ReceiptHandle'])
         except Exception:
             logging.exception('Scan queue processing failed')

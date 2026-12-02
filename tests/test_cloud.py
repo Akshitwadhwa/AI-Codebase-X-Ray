@@ -192,6 +192,115 @@ def test_cloud_feature_api_queues_and_exposes_reports(cloud, tmp_path, monkeypat
     assert client.post(f'/api/test-runs/{identifier}/cancel').status_code == 200
 
 
+def private_clients(cloud, monkeypatch):
+    from backend import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(main, 'CLOUD', True)
+    monkeypatch.setattr(main, 'store', cloud)
+    monkeypatch.setenv('XRAY_CLOUD', '1')
+    monkeypatch.setenv('XRAY_TEST_QUEUE', cloud.queue_url)
+    clients, credentials = [], []
+    for _ in range(2):
+        client = TestClient(main.app)
+        # Even a duplicated/spoofed installation ID cannot claim an existing workspace.
+        response = client.post('/api/workspaces', json={'installation_id': 'a' * 32})
+        assert response.status_code == 201
+        value = response.json()
+        client.headers.update({'Authorization': 'Bearer ' + value['access_token']})
+        clients.append(client); credentials.append(value)
+    assert credentials[0]['workspace_id'] != credentials[1]['workspace_id']
+    return clients, credentials
+
+
+def test_workspace_auth_never_accepts_ids_shared_keys_or_tampered_tokens(cloud, monkeypatch):
+    from backend import main
+    from fastapi.testclient import TestClient
+    clients, credentials = private_clients(cloud, monkeypatch)
+    raw = TestClient(main.app)
+    for headers in [{}, {'X-XRay-Client-ID': 'a' * 32}, {'X-XRay-Access-Key': 'old-team-key'},
+                    {'Authorization': 'Bearer ' + credentials[0]['access_token'] + 'x'}]:
+        assert raw.get('/api/analyses', headers=headers).status_code == 401
+    assert clients[0].get('/api/workspace', headers={'X-XRay-Workspace-ID': credentials[1]['workspace_id']}).json()['workspace_id'] == credentials[0]['workspace_id']
+    stored = cloud.db.get_item(Key={'pk': 'WORKSPACE#' + credentials[0]['workspace_id'], 'sk': 'META'})['Item']
+    assert 'access_token' not in stored and credentials[0]['access_token'] not in json.dumps(stored, default=str)
+    assert len(stored['token_hash']) == 64
+    assert raw.post('/api/workspaces', json={'installation_id': 'invalid'}).status_code == 400
+
+
+def test_workspace_ownership_blocks_every_analysis_endpoint_and_test_report(cloud, tmp_path, monkeypatch):
+    from backend.cloud_tests import CloudTestJobs
+    clients, credentials = private_clients(cloud, monkeypatch)
+    owner, other = clients
+    a = cloud.for_workspace(credentials[0]['workspace_id'])
+    scanned = result(tmp_path); a.save_analysis(scanned)
+    graph = build_graph(scanned); graph.analysis_id = scanned.analysis_id; a.save_graph(graph)
+    jobs = CloudTestJobs(a, cloud.queue_url)
+    job = jobs.start(scanned)
+    base = '/api/analyses/' + scanned.analysis_id
+    assert owner.get('/api/analyses').json()[0]['analysis_id'] == scanned.analysis_id
+    assert other.get('/api/analyses').json() == []
+    for suffix in ['', '/knowledge', '/features', '/symbols', '/graph', '/file?path=billing.py', '/history', '/test-runs', '/impact/unknown']:
+        assert other.get(base + suffix).status_code == 404, suffix
+    for suffix, payload in [('/ask', {'question': 'refund', 'provider': 'offline'}), ('/retrieve', {'question': 'refund'}),
+                            ('/explain', {'symbol_id': 'unknown', 'provider': 'offline'}), ('/test-runs', None)]:
+        assert other.post(base + suffix, json=payload).status_code == 404, suffix
+    assert other.get('/api/test-runs/' + job['id']).status_code == 404
+    assert other.get('/api/test-runs/' + job['id'] + '/generated-tests.zip').status_code == 404
+    assert other.post('/api/test-runs/' + job['id'] + '/cancel').status_code == 404
+    assert not jobs.cancelled(job['id'])
+    assert owner.get('/api/test-runs/' + job['id']).status_code == 200
+    a.record(scanned.repository, 'a' * 32, 'question', {'answer': 'owner only'}, scanned.analysis_id)
+    assert owner.get(base + '/history').json()[0]['payload']['answer'] == 'owner only'
+    keys = [x['Key'] for x in cloud.s3.list_objects_v2(Bucket=cloud.bucket)['Contents']]
+    assert all(key.startswith('workspaces/' + a.workspace_id + '/') for key in keys)
+    message = cloud.sqs.receive_message(QueueUrl=cloud.queue_url)['Messages'][0]
+    assert json.loads(message['Body'])['workspace_id'] == a.workspace_id
+
+
+def test_workspace_scan_jobs_and_concurrent_requests_keep_their_owner(cloud, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    clients, credentials = private_clients(cloud, monkeypatch)
+    for i, value in enumerate(credentials):
+        scoped = cloud.for_workspace(value['workspace_id'])
+        scanned = result(tmp_path) if i == 0 else scanned.model_copy(update={'analysis_id': '111111111111'})
+        scoped.save_analysis(scanned)
+    job = clients[0].post('/api/scan-jobs', json={'repository_url': 'https://github.com/team/billing'}).json()
+    assert clients[0].get('/api/scan-jobs/' + job['id']).status_code == 200
+    assert clients[1].get('/api/scan-jobs/' + job['id'], headers={'X-XRay-Client-ID': 'a' * 32}).status_code == 404
+    def read(i):
+        expected = 'abcdef123456' if i % 2 == 0 else '111111111111'
+        found = clients[i % 2].get('/api/analyses').json()
+        return [x['analysis_id'] for x in found] == [expected]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert all(pool.map(read, range(24)))
+
+
+def test_scoped_scan_worker_writes_knowledge_graph_and_history_in_workspace(cloud, tmp_path, monkeypatch):
+    from backend.cloud_worker import process_job
+    scoped = cloud.for_workspace('a' * 32)
+    def download(self, owner, repo, destination):
+        source = destination / 'source/billing'; source.mkdir(parents=True); result(source); return 'main'
+    monkeypatch.setattr('backend.cloud_worker.GitService.download', download)
+    job = scoped.enqueue_scan('https://github.com/team/billing', 'b' * 32)
+    process_job(scoped, job['id'])
+    saved = scoped.get_job(job['id']); assert saved['status'] == 'completed'
+    assert scoped.load_graph(saved['analysis_id']).nodes
+    assert scoped.get_artifact(saved['analysis_id'], 'knowledge')['chunks']
+    assert scoped.history('team/billing', 'anything')[0]['kind'] == 'analysis'
+    assert cloud.for_workspace('c' * 32).get_job(job['id']) is None
+    assert cloud.load_analysis(saved['analysis_id']) is None
+
+
+def test_workspace_rate_limit_is_atomic_and_independent(cloud):
+    from backend.workspaces import WorkspaceService
+    from fastapi import HTTPException
+    service = WorkspaceService(cloud.db)
+    service.consume('first', 'tests', 1, 3600)
+    with pytest.raises(HTTPException) as caught: service.consume('first', 'tests', 1, 3600)
+    assert caught.value.status_code == 429
+    service.consume('second', 'tests', 1, 3600)
+
+
 def test_repository_test_history_backfills_legacy_runs_without_changing_reports(cloud, tmp_path, monkeypatch):
     from backend.cloud_tests import CloudTestJobs
     from infra.migrate_test_history import migrate

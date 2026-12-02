@@ -48,6 +48,26 @@ logger = logging.getLogger("codebase-xray")
 router = APIRouter()
 
 
+@router.post('/api/workspaces', status_code=201)
+def register_workspace(request: dict):
+    from . import main
+    if not main.CLOUD:
+        raise HTTPException(404, 'Workspaces are managed by the hosted backend')
+    from .workspaces import WorkspaceService
+    if set(request) != {'installation_id'} or not isinstance(request['installation_id'], str):
+        raise HTTPException(400, 'An installation ID is required')
+    try:
+        return WorkspaceService(main.store.db).create(request['installation_id'])
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.get('/api/workspace')
+def workspace_info():
+    store = _store()
+    return {'workspace_id': getattr(store, 'workspace_id', None)}
+
+
 def _test_jobs():
     if os.getenv('XRAY_CLOUD') == '1':
         from .cloud_tests import CloudTestJobs
@@ -143,7 +163,12 @@ def generated_test_bundle(run_id: str):
 
 def _store():
     from . import main
-
+    if main.CLOUD:
+        from .workspaces import current_workspace
+        workspace = current_workspace.get()
+        if workspace is None:
+            raise HTTPException(401, 'Workspace access is required')
+        return main.store.for_workspace(workspace)
     return main.store
 
 
@@ -187,7 +212,7 @@ def scan_status(job_id: str, request: Request):
         job = _store().get_job(job_id)
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
-    if not job or job['client'] != client_identifier(request.headers.get('x-xray-client-id')):
+    if not job or not getattr(_store(), 'workspace_id', None) and job['client'] != client_identifier(request.headers.get('x-xray-client-id')):
         raise HTTPException(404, detail='Cloud job not found')
     return job
 

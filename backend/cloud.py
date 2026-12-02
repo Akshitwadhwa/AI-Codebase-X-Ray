@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import uuid
+import copy
 
 from .activity import client_identifier
 from .models import AnalysisIndexEntry, AnalysisResult, GraphDocument
@@ -42,11 +43,29 @@ class CloudStore(NetworkXGraphStore):
         self.db = dynamodb or boto3.resource('dynamodb').Table(self.table)
         self.sqs = sqs or boto3.client('sqs')
         self.queue_url = queue_url or os.getenv('XRAY_SCAN_QUEUE')
+        self.workspace_id = None
+
+    def for_workspace(self, workspace):
+        if not re.fullmatch('[a-f0-9]{32}', workspace):
+            raise ValueError('Invalid workspace ID')
+        scoped = copy.copy(self)
+        scoped.workspace_id = workspace
+        return scoped
+
+    def key(self, value):
+        return f'WS#{self.workspace_id}#{value}' if self.workspace_id else value
+
+    def object_key(self, value):
+        return f'workspaces/{self.workspace_id}/{value}' if self.workspace_id else value
+
+    def input_key(self, identifier):
+        # Keep ephemeral inputs under the existing one-day lifecycle prefix.
+        return f'test-inputs/{self.workspace_id}/{identifier}.tar' if self.workspace_id else f'test-inputs/{identifier}.tar'
 
     def _get_json(self, key):
         from botocore.exceptions import ClientError
         try:
-            response = self.s3.get_object(Bucket=self.bucket, Key=key)
+            response = self.s3.get_object(Bucket=self.bucket, Key=self.object_key(key))
         except ClientError as exc:
             if exc.response['Error']['Code'] in {'NoSuchKey', '404'}:
                 return None
@@ -54,7 +73,7 @@ class CloudStore(NetworkXGraphStore):
         return json.loads(response['Body'].read())
 
     def _put_json(self, key, payload):
-        self.s3.put_object(Bucket=self.bucket, Key=key, Body=json.dumps(payload).encode(),
+        self.s3.put_object(Bucket=self.bucket, Key=self.object_key(key), Body=json.dumps(payload).encode(),
                            ContentType='application/json', ServerSideEncryption='AES256')
 
     def _artifact_key(self, analysis_id, kind):
@@ -71,11 +90,11 @@ class CloudStore(NetworkXGraphStore):
     def save_analysis(self, result):
         identifier = self.validate(result.analysis_id)
         self.put_artifact(identifier, 'analysis', result.model_dump())
-        self.db.put_item(Item={'pk': f'ANALYSIS#{identifier}', 'sk': 'META', 'analysis_id': identifier,
+        self.db.put_item(Item={'pk': self.key(f'ANALYSIS#{identifier}'), 'sk': 'META', 'analysis_id': identifier,
             'repository': result.repository, 'default_branch': result.default_branch,
             'primary_language': result.summary.primary_language or '', 'files': result.summary.files,
             'functions': result.summary.functions, 'created_at': timestamp(),
-            'gsi1pk': 'ANALYSES', 'gsi1sk': f'{timestamp()}#{identifier}'})
+            'gsi1pk': self.key('ANALYSES'), 'gsi1sk': f'{timestamp()}#{identifier}'})
         self.load_analysis.cache_clear()
 
     @lru_cache(maxsize=8)
@@ -101,23 +120,25 @@ class CloudStore(NetworkXGraphStore):
 
     def list_analyses(self, limit=20):
         from boto3.dynamodb.conditions import Key
-        items = self.db.query(IndexName='recent', KeyConditionExpression=Key('gsi1pk').eq('ANALYSES'),
+        items = self.db.query(IndexName='recent', KeyConditionExpression=Key('gsi1pk').eq(self.key('ANALYSES')),
                               ScanIndexForward=False, Limit=limit).get('Items', [])
         return [AnalysisIndexEntry(**{key: item.get(key) for key in ['analysis_id', 'repository', 'default_branch', 'primary_language', 'files', 'functions']}) for item in items]
 
     def record(self, repository, client, kind, payload, analysis_id=None):
+        client = self.workspace_id or client_identifier(client)
         identifier, at = uuid.uuid4().hex, timestamp()
         event = {'id': identifier, 'at': at, 'repository': repository, 'client': client_identifier(client),
                  'kind': kind, 'analysis_id': analysis_id, 'payload': payload}
         key = f'activity/{identifier}.json'
         self._put_json(key, event)
-        self.db.put_item(Item={'pk': f'HISTORY#{client_identifier(client)}#{repository.lower()}',
+        self.db.put_item(Item={'pk': self.key(f'HISTORY#{client_identifier(client)}#{repository.lower()}'),
                               'sk': f'{at}#{identifier}', 'artifact': key})
         return event
 
     def history(self, repository, client, limit=30):
+        client = self.workspace_id or client_identifier(client)
         from boto3.dynamodb.conditions import Key
-        items = self.db.query(KeyConditionExpression=Key('pk').eq(f'HISTORY#{client_identifier(client)}#{repository.lower()}'),
+        items = self.db.query(KeyConditionExpression=Key('pk').eq(self.key(f'HISTORY#{client_identifier(client)}#{repository.lower()}')),
                               ScanIndexForward=False, Limit=limit).get('Items', [])
         return [event for item in items if (event := self._get_json(item['artifact']))]
 
@@ -125,14 +146,15 @@ class CloudStore(NetworkXGraphStore):
         identifier = uuid.uuid4().hex
         job = {'id': identifier, 'status': 'queued', 'repository_url': repository_url,
                'client': client_identifier(client), 'created_at': timestamp()}
+        if self.workspace_id: job['workspace_id'] = self.workspace_id
         self.save_job(job)
-        self.sqs.send_message(QueueUrl=self.queue_url, MessageBody=json.dumps({'id': identifier}))
+        self.sqs.send_message(QueueUrl=self.queue_url, MessageBody=json.dumps({'id': identifier, 'workspace_id': self.workspace_id}))
         return job
 
     def save_job(self, job):
-        self.db.put_item(Item={'pk': f'SCAN#{job["id"]}', 'sk': 'META', 'job': job})
+        self.db.put_item(Item={'pk': self.key(f'SCAN#{job["id"]}'), 'sk': 'META', 'job': job})
 
     def get_job(self, identifier):
         if not re.fullmatch('[a-f0-9]{32}', identifier):
             raise ValueError('Invalid scan job ID')
-        return self.db.get_item(Key={'pk': f'SCAN#{identifier}', 'sk': 'META'}, ConsistentRead=True).get('Item', {}).get('job')
+        return self.db.get_item(Key={'pk': self.key(f'SCAN#{identifier}'), 'sk': 'META'}, ConsistentRead=True).get('Item', {}).get('job')

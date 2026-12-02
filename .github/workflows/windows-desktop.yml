@@ -1,7 +1,7 @@
 name: Build Windows desktop preview
 on:
   push:
-    branches: [codex/windows-downloads]
+    branches: [main]
     paths: ['desktop/**', 'package*.json', '.github/workflows/windows-desktop.yml']
   workflow_dispatch:
 permissions:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   windows-installer:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,14 +21,19 @@ jobs:
       - run: npm run desktop:windows
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Verify packaged first-run setup
+      - name: Verify packaged automatic private workspace
         shell: pwsh
         run: |
           $env:XRAY_DESKTOP_USER_DATA = Join-Path $env:RUNNER_TEMP 'xray-windows-smoke'
-          $process = Start-Process -FilePath 'desktop/release/win-unpacked/AI Codebase X-Ray.exe' -ArgumentList '--smoke-test' -PassThru -Wait
-          if ($process.ExitCode -ne 0) { throw 'Packaged Windows first-run check failed' }
+          $ready = $false
+          for ($attempt = 0; $attempt -lt 45; $attempt++) {
+            $process = Start-Process -FilePath 'desktop/release/win-unpacked/AI Codebase X-Ray.exe' -ArgumentList '--smoke-test' -PassThru -Wait
+            if ($process.ExitCode -eq 0) { $ready = $true; break }
+            Start-Sleep -Seconds 15
+          }
+          if (-not $ready) { throw 'Packaged Windows automatic workspace check failed' }
           $result = Get-Content (Join-Path $env:XRAY_DESKTOP_USER_DATA 'smoke-result.json') | ConvertFrom-Json
-          if (-not $result.cloudOnly -or -not $result.setupRequired) { throw 'Expected Windows cloud setup' }
+          if (-not $result.cloudOnly -or $result.setupRequired -or -not $result.workspaceAutoSetup -or -not $result.secureCredentialStored) { throw 'Automatic private workspace setup failed' }
           if (Test-Path 'desktop/release/win-unpacked/resources/backend') { throw 'Unexpected bundled local backend' }
       - uses: actions/upload-artifact@v4
         with:

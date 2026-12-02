@@ -21,7 +21,7 @@ class FargateExecutor:
         self.security_group = security_group or os.environ['XRAY_TEST_SG']
 
     def stage(self, source, identifier):
-        key = f'test-inputs/{identifier}.tar'
+        key = self.store.input_key(identifier)
         with tempfile.TemporaryFile() as stream:
             with tarfile.open(fileobj=stream, mode='w') as archive:
                 for path in sorted(Path(source).rglob('*')):
@@ -35,7 +35,7 @@ class FargateExecutor:
     def collect(self, identifier):
         from botocore.exceptions import ClientError
         try:
-            response = self.store.s3.get_object(Bucket=self.store.bucket, Key=f'test-runs/{identifier}/execution.json')
+            response = self.store.s3.get_object(Bucket=self.store.bucket, Key=self.store.object_key(f'test-runs/{identifier}/execution.json'))
         except ClientError as exc:
             if exc.response['Error']['Code'] in {'NoSuchKey', '404'}:
                 return None
@@ -60,9 +60,9 @@ class FargateExecutor:
         identifier = job['id']
         if not job.get('task_arn'):
             urls = {'XRAY_INPUT_URL': self.store.s3.generate_presigned_url('get_object',
-                        Params={'Bucket': self.store.bucket, 'Key': f'test-inputs/{identifier}.tar'}, ExpiresIn=900),
+                        Params={'Bucket': self.store.bucket, 'Key': self.store.input_key(identifier)}, ExpiresIn=900),
                     'XRAY_RESULT_URL': self.store.s3.generate_presigned_url('put_object',
-                        Params={'Bucket': self.store.bucket, 'Key': f'test-runs/{identifier}/execution.json',
+                        Params={'Bucket': self.store.bucket, 'Key': self.store.object_key(f'test-runs/{identifier}/execution.json'),
                                 'ContentType': 'application/json'}, ExpiresIn=900),
                     'XRAY_RUN_ID': identifier, 'XRAY_TEST_TIMEOUT': str(timeout)}
             result = self.ecs.run_task(cluster=self.cluster, taskDefinition=self.task, launchType='FARGATE',
