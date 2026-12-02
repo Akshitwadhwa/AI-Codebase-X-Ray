@@ -460,3 +460,30 @@ def test_fargate_template_has_no_task_role_or_internet_gateway():
     assert 'secretsmanager:GetSecretValue' in json.dumps(resources['ControllerRole'])
     assert 'GenerationSecretArn' in json.dumps(resources['ControllerTask'])
     assert 'GenerationSecretArn' not in json.dumps(task)
+
+
+def test_unsupported_repository_is_not_submitted_and_names_its_language(cloud, tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+    from unittest.mock import Mock
+    from backend.cloud_tests import CloudTestJobs
+    from backend.cloud_test_worker import process_job
+    jobs = CloudTestJobs(cloud, cloud.queue_url)
+    job = jobs.start(result(tmp_path))
+    def clone(self, owner, repo, ref, target):
+        target.mkdir()
+        (target / 'main.go').write_text('package main\nfunc main() {}')
+    monkeypatch.setattr('backend.cloud_test_worker.GitService._clone_ref', clone)
+    monkeypatch.setattr('backend.cloud_test_worker.GitService._run_git', lambda *args: CompletedProcess([], 0, 'a' * 40))
+    generate = Mock(side_effect=AssertionError('Unsupported repositories must not call a model'))
+    monkeypatch.setattr('backend.cloud_test_worker.generate_suite', generate)
+    executor = Mock()
+    process_job(jobs, job['id'], executor=executor)
+    saved = jobs.get(job['id'])
+    assert saved['status'] == 'unsupported'
+    assert saved['support']['languages'] == ['Go']
+    assert 'Tests not submitted: Go' in saved['message']
+    assert 'No tests were executed' in saved['message']
+    assert 'execution' not in saved
+    executor.run.assert_not_called()
+    executor.stage.assert_not_called()
+    assert saved['finished_at']

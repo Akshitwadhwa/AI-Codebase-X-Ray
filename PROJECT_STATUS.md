@@ -52,7 +52,7 @@ Removed the Phase 2 / Impact Review badge and its status dot above the main head
 
 ## Automatic test generation — 26–27 November 2026 (current)
 
-Hosted **Generate & run tests** no longer requires a manually committed test.py. The coordinator detects executable existing suites and generates missing Python/JavaScript unit tests from selected actual source. Small CommonJS/ESM/browser modules and isolated functions are supported. The private Fargate image now includes Python/Pytest and Node.js/node:test. TypeScript/JSX, browser end-to-end tests, full coverage and arbitrary dependency installation remain future work.
+Hosted **Generate & run tests** no longer requires a manually committed test.py. The coordinator detects executable existing suites and generates missing Python, JavaScript, TypeScript and React component unit tests from selected actual source. Small CommonJS/ESM/browser modules and isolated functions are supported. The private Fargate image includes Python/Pytest, Node.js/node:test, esbuild, React 19, jsdom and DOM Testing Library. React checks can render components and verify interactions with mocked dependencies. Unsupported languages receive an explicit not-submitted result. Browser end-to-end tests, full coverage and arbitrary dependency installation remain future work.
 
 The trusted generator obtains its OpenAI key from the selected Secrets Manager secret; test tasks still have no IAM task role or model credentials. Generation uses a separate configurable OPENAI_TEST_MODEL (default gpt-4.1), bounded modules/calls and fixed source loaders. Repository/model code runs only in the restricted worker, never in the API or coordinator. Large datasets are omitted from generated-only unit snapshots, with warnings.
 

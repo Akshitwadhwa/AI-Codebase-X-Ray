@@ -44,10 +44,10 @@
       cloudHistory = cloud;
       run.textContent = cloud ? 'Generate & run tests' : 'Run Python tests';
       el('feature-info').textContent = cloud
-        ? 'Missing Python/JavaScript tests are generated automatically, run in a restricted AWS task and saved for review. Generated checks infer behavior; they are not a complete specification or browser end-to-end coverage.'
+        ? 'Python, JavaScript and TypeScript unit tests and React component checks are generated automatically, run in a restricted AWS task and saved for review. Component checks render and interact in jsdom with mocked dependencies; they are not browser end-to-end coverage.'
         : 'Run existing Python tests in the local Docker worker. Automatic generation is available in hosted AWS mode.';
       if (!runId && !shownRun) status.textContent = cloud
-        ? worker.available ? 'AWS test execution is ready. Missing Python/JavaScript unit tests will be generated automatically and run in a restricted task.'
+        ? worker.available ? 'AWS test execution is ready. Python, JavaScript, TypeScript and React component unit tests can be generated and run in a restricted task.'
           : 'AWS test execution is not configured yet. Repository analysis and AI answers are available; Docker Desktop on your Mac is not required.'
         : worker.available ? 'Worker ready. Tests run without network access in a disposable container.'
         : 'Local test worker unavailable. Start Docker Desktop and choose App → Set Up Test Worker, then refresh.';
@@ -87,12 +87,13 @@
       shownRun = true;
       const cases = job.execution?.cases || [];
       const counts = cases.length ? `${cases.filter(c => c.outcome === 'passed').length} passed, ${cases.filter(c => c.outcome === 'failed').length} failed, ${cases.filter(c => c.outcome === 'skipped').length} skipped. ` : '';
-      const detail = job.status === 'no_tests' ? 'This earlier run found no executable tests. Use Generate & run tests to create missing tests automatically.' : job.message || job.error || job.execution?.error || '';
+      const detail = job.status === 'no_tests' ? job.support && job.message || 'This earlier run found no executable tests. Use Generate & run tests to create missing tests automatically.' : job.message || job.error || job.execution?.error || '';
       const preflight = job.status === 'failed' && !job.execution ? 'Tests did not start. ' : '';
       const progress = job.status === 'generating' ? 'Creating source-grounded unit tests with the configured model. ' : '';
       const generated = job.generation?.files?.length ? `${job.generation.files.length} generated test files. ` : '';
       const origin = job.analysis_id && job.analysis_id !== selected ? ` Report from another scan ${job.analysis_id}; results apply to its tested revision.` : '';
-      status.textContent = `Run ${job.status}.${origin} ${progress}${preflight}${counts}${generated}${detail} ${job.commit_sha ? `Revision: ${job.commit_sha}.` : ''}`;
+      const heading = job.status === 'unsupported' ? 'Tests not submitted — unsupported language/framework.' : `Run ${job.status}.`;
+      status.textContent = `${heading}${origin} ${progress}${preflight}${counts}${generated}${detail} ${job.commit_sha ? `Revision: ${job.commit_sha}.` : ''}`;
       if (job.features.length) features(job.features);
       const generatedPanel = el('generated-tests');
       generatedPanel.replaceChildren();
@@ -127,7 +128,7 @@
         }
       }
       el('feature-evidence').textContent = JSON.stringify({ repository: job.repository, commit: job.commit_sha,
-        events: job.events, warnings: job.warnings, worker: job.execution?.image_id,
+        events: job.events, warnings: job.warnings, support: job.support, worker: job.execution?.image_id,
         platform: job.platform, task: job.execution?.task_arn, isolation: job.execution?.isolation,
         exit_code: job.execution?.exit_code, report_warning: job.execution?.report_warning }, null, 2) + '\n\n' + (job.execution?.logs || '');
       const running = active.has(job.status);

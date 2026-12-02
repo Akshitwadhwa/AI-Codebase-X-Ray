@@ -17,7 +17,8 @@ from .services.features import discover_features, is_test
 from .services.fargate import FargateExecutor
 from .services.git import GitService
 from .services.sandbox import EXCLUDED, attach_feature_outcomes, sanitized_copy
-from .services.test_generation import CODE_SUFFIXES, generate_suite, is_js_test, source_snapshot
+from .services.test_generation import CODE_SUFFIXES, NoTestTargets, generate_suite, is_js_test, source_snapshot
+from .services.test_support import inspect_support, unsupported_message
 
 
 def has_python_tests(root):
@@ -49,7 +50,7 @@ def existing_suites(root):
                 if executable:
                     suites['python'].append(relative)
             elif is_js_test(name):
-                if path.stat().st_size <= 1_000_000 and re.search(r'''(?:node:test|node:assert)''', path.read_text(errors='replace')):
+                if path.suffix in {'.js', '.mjs', '.cjs'} and path.stat().st_size <= 1_000_000 and re.search(r'''(?:node:test|node:assert)''', path.read_text(errors='replace')):
                     suites['javascript'].append(relative)
                 else:
                     unsupported.append(relative)
@@ -88,7 +89,12 @@ def process_job(jobs, identifier, executor=None, shutdown=None):
                     raise ValueError('Invalid checkout SHA')
                 job['commit_sha'] = sha
                 step('discovering')
+                job['support'] = inspect_support(checkout)
                 suites, languages, unsupported = existing_suites(checkout)
+                if not languages and not any(suites.values()):
+                    job['message'] = unsupported_message(job['support'])
+                    step('unsupported')
+                    return
                 has_existing = any(suites.values())
                 job['warnings'] = sanitized_copy(checkout, source) if has_existing else source_snapshot(checkout, source)
                 fresh = analyze_source(source, job['repository'], sha)
@@ -96,10 +102,12 @@ def process_job(jobs, identifier, executor=None, shutdown=None):
                 job['features'] = plan['features']
                 job['warnings'].extend(plan['warnings'] + fresh.warnings + [
                     'Tests use a fresh checkout at the recorded SHA; the saved scan may be older.',
-                    'The prepared image contains Python/pytest and Node.js/node:test. Repository dependencies are not installed automatically.',
+                    'The prepared image contains Python/pytest, Node.js/node:test, esbuild, React 19, jsdom and DOM Testing Library. Repository dependencies are not installed automatically.',
                     'Network-dependent tests cannot reach the public internet. Feature mapping is static evidence, not complete business-feature coverage.'])
                 if unsupported:
-                    job['warnings'].append('Existing non-node:test JavaScript suites require a prepared framework image; isolated unit tests will be generated instead: ' + ', '.join(unsupported[:10]))
+                    job['warnings'].append('Existing Jest/Vitest or typed test suites are not executed by this node:test runner; isolated source-grounded checks will be generated instead: ' + ', '.join(unsupported[:10]))
+                if job['support']['unsupported']:
+                    job['warnings'].append('Not tested by this worker: ' + ', '.join(job['support']['unsupported']))
                 needed = {runtime for runtime in languages if not suites[runtime]}
                 if needed:
                     step('generating')
@@ -112,7 +120,9 @@ def process_job(jobs, identifier, executor=None, shutdown=None):
                                 feature.update(status='not_run', test_origin='generated', test_scope=file['scope'], tested_functions=file['functions'])
                     job['warnings'].append(job['generation']['notice'])
                 if not any(suites.values()):
-                    raise RepositoryError('No supported executable behavior could be selected for automatic tests')
+                    job['message'] = unsupported_message(job['support'])
+                    step('unsupported')
+                    return
                 job['runtimes'] = [runtime for runtime, files in suites.items() if files]
                 (source / '__xray_run_plan.json').write_text(json.dumps(suites))
                 if cancelled():
@@ -134,6 +144,10 @@ def process_job(jobs, identifier, executor=None, shutdown=None):
             step('review_required')
         else:
             step(execution['status'])
+    except NoTestTargets as exc:
+        unsupported = bool(job.get('support', {}).get('unsupported'))
+        job['message'] = unsupported_message(job['support']) if unsupported else str(exc)
+        step('cancelled' if cancelled() else 'unsupported' if unsupported else 'no_tests')
     except Exception as exc:
         logging.exception('AWS test run failed: %s', identifier)
         if cancelled():

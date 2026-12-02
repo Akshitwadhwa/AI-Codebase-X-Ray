@@ -147,6 +147,9 @@ def generated_test_bundle(run_id: str):
             archive.writestr(name.as_posix(), file['code'])
         for name in ['harness.py', 'harness.cjs']:
             archive.writestr('__xray_generated__/' + name, generation.get('harness_files', {}).get(name) or (Path(__file__).parent / 'test_harness' / name).read_text())
+        for name in ['runtime/package.json', 'runtime/package-lock.json']:
+            if name in generation.get('harness_files', {}):
+                archive.writestr('__xray_generated__/' + name, generation['harness_files'][name])
         archive.writestr('__xray_generated__/functions.json', json.dumps(generation.get('function_spans', {})))
         archive.writestr('__xray_generated__/module-functions.json', json.dumps(generation.get('module_functions', {})))
         archive.writestr('generation-evidence.json', json.dumps({'repository': job['repository'], 'commit_sha': job['commit_sha'],
@@ -157,6 +160,9 @@ def generated_test_bundle(run_id: str):
         archive.writestr('README.txt', 'AI-inferred unit checks; review their assumptions. Use the recorded repository commit.\n'
             'Extract into that checkout and run from its root. Python: python -m pytest __xray_generated__\n'
             'JavaScript: node --experimental-vm-modules --test __xray_generated__/*.test.cjs\n'
+            'TypeScript/React: npm ci --prefix __xray_generated__/runtime (trusted pinned dependencies only).\n'
+            'Set XRAY_RUNTIME_MODULES to the absolute path of __xray_generated__/runtime/node_modules, then use the Node command above.\n'
+            'React checks use the prepared React 19 runtime with jsdom and mocked external dependencies. No browser end-to-end tests or TypeScript type checking.\n'
             'Helpers isolate source functions and mock external services. This is not complete application/end-to-end coverage.\n')
     return Response(output.getvalue(), media_type='application/zip', headers={'Content-Disposition': f'attachment; filename="xray-tests-{run_id}.zip"'})
 

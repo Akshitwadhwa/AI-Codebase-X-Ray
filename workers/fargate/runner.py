@@ -81,6 +81,7 @@ def run_tests():
         connection.close()
         raise RuntimeError('General network egress is unexpectedly available')
     environment = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': str(temporary), 'TMPDIR': str(temporary),
+        'XRAY_RUNTIME_MODULES': '/opt/xray/node_modules',
         'PYTHONDONTWRITEBYTECODE': '1',
         'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PYTHONUNBUFFERED': '1'}
     plan_file = source / '__xray_run_plan.json'

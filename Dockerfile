@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements.txt requirements-cloud.txt ./
 RUN pip install --no-cache-dir -r requirements-cloud.txt
 COPY backend ./backend
+COPY workers/fargate/package.json workers/fargate/package-lock.json ./backend/test_harness/runtime/
 COPY frontend ./frontend
 RUN useradd --uid 10001 --create-home xray && mkdir -p /tmp/xray && chown 10001:10001 /tmp/xray
 USER 10001:10001

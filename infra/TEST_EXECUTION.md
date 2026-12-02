@@ -34,19 +34,19 @@ The network design follows [AWS ECR private endpoint requirements](https://docs.
 
 ## What runs
 
-The image includes Python 3.12/Pytest 8.4.2 and Node.js 24/node:test. Existing executable Python suites and node:test suites are reused. Empty placeholder files do not suppress generation. Unsupported JS framework suites require a prepared image; isolated unit checks can be generated instead. The coordinator never imports repository code, executes model output, installs repository dependencies or executes package build hooks. Existing suites requiring additional packages may fail collection. Tests requiring internet/external services need mocks or a reviewed image.
+The image includes Python 3.12/Pytest 8.4.2, Node.js 24/node:test, esbuild 0.27.2, React/React DOM 19.2.3, jsdom 26.1.0 and DOM Testing Library 10.4.1. Trusted JavaScript dependencies are pinned in workers/fargate/package-lock.json. Existing executable Python suites and node:test suites are reused. Empty placeholder files do not suppress generation. Existing Jest/Vitest or typed test suites are not executed directly by this runner; isolated source-grounded unit checks can be generated instead. The coordinator never imports repository code, executes model output, installs repository dependencies or executes package build hooks. Existing suites requiring additional packages may fail collection. Tests requiring internet/external services need mocks or a reviewed image.
 
-Generated tests support Python and JavaScript (.js/.mjs/.cjs). TypeScript/JSX execution and browser end-to-end tests remain future work. Small JS modules run through a source loader with mocked dependencies; Python and large browser modules use actual selected function bodies without executing module startup. Reports identify module/function scope and selected names. This is bounded unit testing, not proof that every feature works. Unselected modules remain explicitly uncovered.
+Generated tests support Python, JavaScript, TypeScript (.ts) and React JSX/TSX components. esbuild transforms actual source; it does not type-check the project. React components render in jsdom with DOM Testing Library queries; clicks and changes are flushed using React act. External APIs, animation/icon libraries and other unavailable dependencies must be mocked. React 19 is the prepared runtime, not an automatic install of the repository's declared version. Browser end-to-end behavior, layout, OAuth, media playback and live services are not validated. Vue/Svelte/Angular/Preact/Solid component runners remain unsupported. Small JS modules run through a source loader with mocked dependencies; Python and large browser modules use actual selected function bodies without executing module startup. Reports identify module/function scope and selected names. This is bounded unit testing, not proof that every feature works. Unselected modules remain explicitly uncovered.
 
 The trusted coordinator alone reads the selected model secret through GenerationSecretArn. Untrusted test tasks receive neither that secret nor its ARN. Generation uses OPENAI_API_KEY and optional OPENAI_TEST_MODEL from Secrets Manager (default gpt-4.1, independent of the Q&A model). Calls are bounded, with at most eight selected modules by default and two concurrent calls. Source snippets are sent to the configured provider; obvious credential literals are redacted, which is not a comprehensive secret scan. Model calls incur provider charges.
 
-The model supplies case bodies; trusted scaffolding registers tests and loads actual source. Invalid output can be retried once before execution. Assertions are never rewritten using execution failures. If generated checks fail, the job is labelled review_required while preserving the nonzero exit code and failing cases. A failed generated assertion is a candidate for human review, not a confirmed defect. If no executable checks can be generated, generation_failed explains why rather than asking the user to create test.py.
+The model supplies case bodies; trusted scaffolding registers tests and loads actual source. Invalid output can be retried once before execution. Assertions are never rewritten using execution failures. If generated checks fail, the job is labelled review_required while preserving the nonzero exit code and failing cases. A failed generated assertion is a candidate for human review, not a confirmed defect. Unsupported languages/frameworks finish as unsupported with the detected names and an explicit statement that nothing was submitted or executed. Supported repositories without a selectable behavioral unit finish as no_tests; model generation errors remain generation_failed. None of these results imply a repository defect or a passing feature.
 
 Snapshots are limited to 1 MB/file, 25 MB total and 2,000 files. Generated-only unit snapshots omit datasets/binaries and record that limitation; existing suites retain strict staging checks. Generated files never change GitHub. The UI shows saved code and assumptions and downloads a complete suite ZIP with exact loaders, source-function manifests, prompt hash and pinned commit. Extract it into that commit's checkout to reproduce the unit checks. Earlier no_tests reports remain in history; start a new run to use generation. Hosted responses disable caching.
 
 ## Deployment and validation
 
-From the project root, with AWS login and Docker Desktop available for building images:
+From the project root, with AWS login and Docker available for building images:
 
 ```bash
 .venv/bin/python infra/deploy_tests.py --bootstrap-only
@@ -64,3 +64,24 @@ The validation actually runs controlled passing/isolation, failing, timeout and 
 The separate `codebase-xray-tests` CloudFormation stack owns the private network, endpoints, queue, coordinator and task definition. The existing application stack owns S3/DynamoDB and grants only queue-send access to the API. Test-task images are pinned by digest. Use CloudWatch's test-stack log group for coordinator and execution logs, and ECS Tasks in the existing cluster for the short-lived runs. The app's run evidence includes the task ARN, image digest, commit and isolation details.
 
 The test coordinator and private interface endpoints have ongoing charges; execution tasks incur charges per run. Closing the Mac app does not stop the coordinator or endpoints. The test stack is separate from the analysis stack and must be managed separately.
+
+### Worker builds without local Docker
+
+Run the manual **Build trusted test worker** GitHub Actions workflow on `main`. It tests typed source loading and React interactions, then builds a complete Linux ARM64 OCI image. The build receives no AWS credentials. Download its `trusted-arm64-worker` artifact and publish with the operator AWS profile:
+
+```bash
+.venv/bin/python infra/import_worker_image.py /path/to/worker-image.tar --output /tmp/worker-image.json
+```
+
+Use that immutable image digest for the test stack's `TestImage` parameter. Update `ControllerImage` with the matching application source image, wait for the coordinator rollout, then deploy the API. Runtime dependencies require a full worker build; `build_ui_image.py` only updates application sources and copies dependency manifests for downloaded test-suite reproduction.
+
+For local development checks (trusted fixtures only):
+
+```bash
+npm ci --prefix workers/fargate
+node --test workers/fargate/tests/*.test.cjs
+.venv/bin/python -m pytest -q
+npm run desktop:check
+```
+
+New hosted test support appears after reloading the AWS-connected desktop app; no native installer update is required. Previous run reports remain unchanged. Start a new run to exercise the new worker.

@@ -13,7 +13,7 @@ def is_test(path: str) -> bool:
 def discover_features(result: AnalysisResult, root: Path | None = None, javascript=False) -> dict:
     import re
     def js_test(path):
-        return bool(re.search(r'\.(test|spec)\.(js|mjs|cjs)$', path))
+        return bool(re.search(r'\.(test|spec)\.(js|mjs|cjs|ts|tsx|jsx)$', path))
     tests = sorted(path for path in result.files if is_test(path) or javascript and js_test(path))
     candidates = []
     warnings = ["Feature candidates are inferred from source structure, not a complete specification of intended behaviour.",
@@ -47,7 +47,7 @@ def discover_features(result: AnalysisResult, root: Path | None = None, javascri
                     reasons.append('Test filename matches module name')
                 if reasons:
                     matched.append({'path': test, 'reasons': reasons, 'confidence': 'module-level'})
-            supported = path.endswith('.py') or javascript and Path(path).suffix in {'.js', '.mjs', '.cjs'}
+            supported = path.endswith('.py') or javascript and Path(path).suffix in {'.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx'}
             candidates.append({'id': f'{path}:{line}', 'name': label, 'kind': 'route' if routes else 'module',
                                'path': path, 'line': line, 'supported': supported, 'tests': matched,
                                'status': ('not_run' if matched else 'no_matching_tests') if supported else 'unsupported'})

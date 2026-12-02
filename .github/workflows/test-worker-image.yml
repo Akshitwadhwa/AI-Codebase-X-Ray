@@ -1,0 +1,27 @@
+name: Build trusted test worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  worker:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: workers/fargate/package-lock.json
+      - run: npm ci --prefix workers/fargate
+      - name: Verify typed source and React interactions
+        run: node --test workers/fargate/tests/*.test.cjs
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ARM64 worker without AWS credentials
+        run: docker buildx build --platform linux/arm64 --provenance=false --output type=oci,dest=worker-image.tar workers/fargate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trusted-arm64-worker
+          path: worker-image.tar
+          retention-days: 1

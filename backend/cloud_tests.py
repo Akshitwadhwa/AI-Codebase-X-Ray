@@ -19,9 +19,10 @@ class CloudTestJobs:
 
     def status(self):
         return {'mode': 'cloud', 'available': bool(self.queue_url), 'message':
-                'AWS generates missing Python/JavaScript unit tests and runs them in a restricted Fargate task.' if self.queue_url
+                'AWS generates missing Python, JavaScript, TypeScript and React component unit tests and runs them in a restricted Fargate task.' if self.queue_url
                 else 'AWS test execution is not configured yet.',
-                'automatic_generation': True, 'runtimes': ['python', 'javascript']}
+                'automatic_generation': True, 'runtimes': ['python', 'javascript', 'typescript'],
+                'frameworks': ['react'], 'scope': 'isolated units; external dependencies mocked; no browser end-to-end tests'}
 
     @staticmethod
     def validate(identifier):
