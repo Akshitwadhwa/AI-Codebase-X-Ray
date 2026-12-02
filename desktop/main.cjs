@@ -6,6 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { normalizeConfig } = require('./config.cjs');
 const { backendHeaders } = require('./request-headers.cjs');
+const { defaultConfig, needsCloudSetup } = require('./cloud-defaults.cjs');
 
 let mainWindow, settingsWindow, backend, backendUrl;
 let stopping = false;
@@ -19,7 +20,7 @@ const envPath = path.join(dataDir, 'backend.env');
 
 function readConfig() {
   try { return normalizeConfig(JSON.parse(fs.readFileSync(configPath, 'utf8'))); }
-  catch { return { mode: 'local', backendUrl: '' }; }
+  catch { return defaultConfig(); }
 }
 
 function openSettings() {
@@ -90,6 +91,24 @@ async function waitForBackend(origin, local) {
 
 async function launch() {
   const config = readConfig();
+  if (needsCloudSetup(config)) {
+    mainWindow.hide();
+    openSettings();
+    if (smoke) {
+      await new Promise(resolve => settingsWindow.webContents.once('did-finish-load', resolve));
+      const ready = await settingsWindow.webContents.executeJavaScript(`new Promise((resolve,reject)=>{
+        const started=Date.now();const check=()=>{
+          const form=document.querySelector('#settings');
+          if(form.elements.mode.value==='remote' && document.querySelector('#url').value) return resolve(true);
+          if(Date.now()-started>10000)return reject(new Error('Cloud setup did not initialize'));
+          setTimeout(check,50);
+        };check();
+      })`);
+      fs.writeFileSync(path.join(dataDir, 'smoke-result.json'), JSON.stringify({ cloudOnly: true, setupRequired: true, ready }));
+      app.quit();
+    }
+    return;
+  }
   if (config.mode === 'remote') {
     backendUrl = config.backendUrl;
     // Use encrypted DNS for public AWS endpoints when a router has stale records.
@@ -206,7 +225,7 @@ else {
     if (!fs.existsSync(envPath)) fs.writeFileSync(envPath, '# Optional provider credentials. Restart the app after editing.\nGITHUB_TOKEN=\nOPENAI_API_KEY=\nOPENAI_MODEL=gpt-4o-mini\n', { mode: 0o600 });
     ipcMain.handle('settings:get', event => {
       if (event.sender !== settingsWindow?.webContents) throw new Error('Not allowed');
-      return readConfig();
+      return { ...readConfig(), cloudOnly: process.platform === 'win32' };
     });
     ipcMain.handle('settings:save', (event, value) => {
       if (event.sender !== settingsWindow?.webContents) throw new Error('Not allowed');

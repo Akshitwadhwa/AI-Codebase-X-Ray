@@ -1,0 +1,39 @@
+name: Build Windows desktop preview
+on:
+  push:
+    branches: [codex/windows-downloads]
+    paths: ['desktop/**', 'package*.json', '.github/workflows/windows-desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run desktop:check
+      - run: npm run desktop:windows
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify packaged first-run setup
+        shell: pwsh
+        run: |
+          $env:XRAY_DESKTOP_USER_DATA = Join-Path $env:RUNNER_TEMP 'xray-windows-smoke'
+          $process = Start-Process -FilePath 'desktop/release/win-unpacked/AI Codebase X-Ray.exe' -ArgumentList '--smoke-test' -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw 'Packaged Windows first-run check failed' }
+          $result = Get-Content (Join-Path $env:XRAY_DESKTOP_USER_DATA 'smoke-result.json') | ConvertFrom-Json
+          if (-not $result.cloudOnly -or -not $result.setupRequired) { throw 'Expected Windows cloud setup' }
+          if (Test-Path 'desktop/release/win-unpacked/resources/backend') { throw 'Unexpected bundled local backend' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xray-windows-installer
+          path: |
+            desktop/release/*Setup.exe
+            desktop/release/*Setup.exe.blockmap
+          if-no-files-found: error

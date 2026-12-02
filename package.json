@@ -1,12 +1,12 @@
 {
   "name": "ai-codebase-x-ray",
   "productName": "AI Codebase X-Ray",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "private": true,
   "engines": {
     "node": ">=22.12.0"
   },
-  "description": "Repository architecture, cited answers, and impact review on your Mac",
+  "description": "Repository architecture, cited answers, and impact review on your desktop",
   "author": "AI Codebase X-Ray Team",
   "main": "desktop/main.cjs",
   "scripts": {
@@ -15,7 +15,8 @@
     "desktop:pack": "npm run desktop:backend && electron-builder --mac dir --publish never",
     "desktop:dmg": "npm run desktop:backend && electron-builder --mac dmg --publish never",
     "desktop:check": "node --test desktop/tests/*.test.cjs",
-    "worker:build": "docker build -t xray-python-tests:0.1 workers/python"
+    "worker:build": "docker build -t xray-python-tests:0.1 workers/python",
+    "desktop:windows": "electron-builder --config desktop/windows-builder.cjs --win nsis --x64 --publish never"
   },
   "build": {
     "appId": "com.codebasexray.desktop",
