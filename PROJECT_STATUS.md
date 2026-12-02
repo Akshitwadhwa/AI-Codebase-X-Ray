@@ -1,5 +1,15 @@
 # AI Codebase X-Ray — Project Status and Next Steps
 
+## Automatic private workspaces — desktop 0.9.0, 2 December 2026
+
+Replaced the shared-key setup with anonymous installation registration. Windows and macOS default to the public AWS origin and automatically obtain separate workspace IDs and secret bearer tokens. Tokens are encrypted with asynchronous Electron safeStorage (DPAPI on Windows / Keychain-backed storage on macOS); only SHA-256 token hashes are stored in DynamoDB. Credentials are origin-bound, are not exposed to the renderer, and are stripped from external/redirect requests. No login or access-key field is required. Existing encrypted credentials are preserved on failures rather than replaced with an empty workspace.
+
+API request context, S3/DynamoDB namespaces and both SQS worker protocols enforce workspace ownership for scans, graphs, retrieval, questions, activity, test reports, suite downloads and cancellation. Cross-scan repository history remains available within each workspace. Per-workspace demo quotas and registration limits use atomic expiring counters. Private Fargate tasks retain their existing isolation and receive only run-scoped S3 capabilities; the global one-test-at-a-time execution limit remains.
+
+The administrator migration copied 29 legacy scans, 19 test runs and 50 history events into the existing Mac owner's private workspace without deleting originals. The app consumed and encrypted its one-time import; plaintext migration credentials were removed. New installations start empty. The prior Mac app was backed up, 0.9.0 installed, and its saved repository, seven budgetgurugram reports and history verified through the native UI without a setup prompt.
+
+Validation: 106 Python tests passed (two optional integration tests skipped), 21 desktop checks passed, and GitHub Actions built/ran the Windows installer on Windows with automatic workspace creation and encrypted credential storage verified. Live AWS checks registered two independent installations, completed a real scan/semantic Q&A and a 27-case test job, and denied cross-workspace reads, downloads and cancellation. Generated checks retained their review-required result. Both 0.9.0 installers are published in the GitHub release and mirrored to the no-login AWS download portal. This is not a production security or load certification; accountless recovery depends on retaining local credentials/backups.
+
 ## Public AWS download portal — 2 December 2026
 
 Published the existing product-tour website on AWS Amplify at `https://production.donn00vcpdsrw.amplifyapp.com`, with both app/branch basic authentication disabled and no website sign-in control. The approved design and latest compact laptop styling are preserved. The FAQ now describes the trained semantic retrieval already implemented in the backend. Mac 0.8.2 ARM64 DMG and Windows 0.8.3 x64 EXE are mirrored from the public GitHub releases to versioned paths on the same AWS site. The static download manifest avoids per-visitor GitHub API lookup/rate limits. No team key or model credentials are published.

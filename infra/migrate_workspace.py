@@ -84,6 +84,8 @@ def main():
         return
     installation = (args.data_dir / 'client-id').read_text().strip()
     checkpoint = ROOT / 'infra/.workspace-migration.json'
+    if not checkpoint.exists() and (args.data_dir / 'workspace-credentials.json').exists():
+        raise RuntimeError('This installation already has private credentials. Do not replace its workspace; use an explicit administrator migration to the existing workspace.')
     if checkpoint.exists():
         credentials = json.loads(checkpoint.read_text())
         if credentials['installation_id'] != installation: raise RuntimeError('Migration belongs to another installation')

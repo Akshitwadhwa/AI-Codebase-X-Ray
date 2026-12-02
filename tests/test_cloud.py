@@ -301,6 +301,39 @@ def test_workspace_rate_limit_is_atomic_and_independent(cloud):
     service.consume('second', 'tests', 1, 3600)
 
 
+def test_owner_migration_preserves_originals_and_private_reports_without_duplicates(cloud, tmp_path):
+    from backend.cloud_tests import CloudTestJobs
+    from infra.migrate_workspace import migrate
+    scanned = result(tmp_path); cloud.save_analysis(scanned)
+    cloud.record(scanned.repository, 'd' * 32, 'question', {'answer': 'retained evidence'}, scanned.analysis_id)
+    legacy = {'id': 'a' * 32, 'analysis_id': scanned.analysis_id, 'repository': scanned.repository,
+        'created_at': '2026-12-01T00:00:00+00:00', 'status': 'completed', 'execution': {'cases': [{'outcome': 'passed'}]}}
+    old = CloudTestJobs(cloud); old.save(legacy)
+    assert migrate(cloud, 'b' * 32) == {'analyses': 1, 'test_runs': 1, 'history_events': 1}
+    assert migrate(cloud, 'b' * 32) == {'analyses': 1, 'test_runs': 1, 'history_events': 1}
+    target = cloud.for_workspace('b' * 32)
+    assert target.load_analysis(scanned.analysis_id).repository == scanned.repository
+    assert target.history(scanned.repository, 'different-device')[0]['payload']['answer'] == 'retained evidence'
+    assert len(CloudTestJobs(target).list(scanned.analysis_id)) == 1
+    assert CloudTestJobs(target).get(legacy['id'])['execution'] == legacy['execution']
+    assert old.get(legacy['id']) == legacy
+    assert cloud.for_workspace('c' * 32).load_analysis(scanned.analysis_id) is None
+    assert CloudTestJobs(cloud.for_workspace('c' * 32)).get(legacy['id']) is None
+
+
+def test_fargate_capabilities_use_workspace_paths_and_expiring_input_prefix(cloud, tmp_path):
+    from backend.services.fargate import FargateExecutor
+    from unittest.mock import Mock
+    scoped = cloud.for_workspace('a' * 32)
+    source = tmp_path / 'input'; source.mkdir(); (source / 'sample.py').write_text('assert True')
+    executor = FargateExecutor(scoped, ecs=Mock(), cluster='c', task='t', subnet='s', security_group='g')
+    identifier = 'b' * 32
+    assert executor.stage(source, identifier) == f'test-inputs/{scoped.workspace_id}/{identifier}.tar'
+    scoped._put_json(f'test-runs/{identifier}/execution.json', {'status': 'completed', 'junit_xml': '<testsuite><testcase name="sample"/></testsuite>'})
+    assert executor.collect(identifier)['cases'][0]['name'] == 'sample'
+    assert FargateExecutor(cloud.for_workspace('c' * 32), ecs=Mock(), cluster='c', task='t', subnet='s', security_group='g').collect(identifier) is None
+
+
 def test_repository_test_history_backfills_legacy_runs_without_changing_reports(cloud, tmp_path, monkeypatch):
     from backend.cloud_tests import CloudTestJobs
     from infra.migrate_test_history import migrate

@@ -31,18 +31,14 @@ The publisher reuses the existing Amplify app, disables basic authentication, ve
 
 Amplify manages HTTPS delivery and caching separately from the ECS analysis API. An initial direct CloudFront provisioning attempt was refused by AWS pending account verification; Amplify's managed hosting was successfully used instead. No changes to the live analysis service or shared backend key are needed for this portal.
 
-Verification checks anonymous access, security headers, both complete installer hashes and ten parallel range requests. That small concurrency check does not establish production capacity or app-level user isolation. Download requests are not verified installation counts or a reliable count of unique people; no installation tracking or visitor login has been implemented.
+Verification checks anonymous access, security headers, both complete installer hashes and ten parallel range requests. That small concurrency check does not establish production capacity or app-level user isolation. Download requests are not verified installation counts or a reliable count of unique people; workspace registrations record first-launch activations, but do not establish a count of unique people. No visitor login or installation analytics dashboard is provided.
 
 ## Downloads, jobs and data privacy
 
-Every visitor downloads the same application binary. Each normal desktop profile creates its own stable random client ID and local data/configuration. The current hosted API is still a **shared team preview**: saved analyses are listed globally, and test history is shared by repository. Question/search activity is grouped by device ID; that ID is not an authenticated ownership boundary. Public download availability does not make backend records private to individual users. Hosted setup still requires a team access key supplied privately by the demo administrator.
+Every visitor downloads the same application binary. Desktop 0.9.0 automatically registers an anonymous installation/workspace and encrypts its secret access token with OS-backed Electron safeStorage. No login or manual key setup is required. Workspace tokens are hashed on the server; IDs alone grant no access.
 
-Private workspaces without a visible login screen would require a separate backend change:
+Scans, graph/knowledge artifacts, question history, generated tests and execution reports are stored under workspace-specific S3/DynamoDB prefixes. Ownership applies to every API list, read, source-search, download and cancellation request. SQS jobs carry the workspace ID through analysis and test workers. Cross-scan history remains available only within that workspace. Legacy shared data was copied to the existing owner's workspace by an administrator; new installations start empty.
 
-1. Issue a random installation/workspace ID and a secret access token; keep the token in the operating system credential store and its hash on the server.
-2. Store scan metadata, questions, generated tests, execution reports and S3 artifacts under that workspace.
-3. Enforce workspace ownership on every list, read, download, start and cancel endpoint. Include the workspace in cache/history keys and test-history pointers.
-4. Carry workspace and job IDs through SQS workers, with per-workspace quotas and bounded global concurrency.
-5. Verify with two independent clients that neither can list, read or cancel the other's jobs or artifacts, including when an object ID is known.
+Basic demo limits are 30 scan attempts, 300 model/search attempts and 10 test-start attempts per workspace per day, plus registration limits. These counters are atomic and expire through DynamoDB TTL. This is an anonymous demo identity, not an authenticated human account or a production security certification. Removing local credentials loses access unless a backup is available.
 
-Those ownership controls are planned, not implemented by this static-site deployment. Current scans use separate job IDs/temporary workspaces, SQS has one trusted scan worker, the API scales from one to two tasks, and cloud tests use one global execution slot. Ten simultaneous downloads do not consume those analysis/test slots. Ten test requests would need queued admission and bounded worker scaling; current test admission reports busy while the single global slot is occupied.
+Current SQS scanning has one trusted worker; the API scales from one to two tasks, and cloud tests use one global execution slot. Ten simultaneous downloads do not consume those workers. Further parallel test execution needs bounded worker scaling/admission. Verified live behavior includes two independent workspace tokens, a real scan/semantic Q&A/test job, and denial of cross-workspace report reads, downloads and cancellation.

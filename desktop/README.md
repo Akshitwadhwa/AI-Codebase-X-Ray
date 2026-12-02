@@ -1,14 +1,18 @@
-# AI Codebase X-Ray for macOS
+# AI Codebase X-Ray for Windows and macOS
 
 Desktop preview source is included in `main`; see [contribution setup](../CONTRIBUTING.md) for a fresh clone. There is no login. The Apple Silicon DMG includes Electron, the Python runtime, FastAPI, parsers, and frontend. Users do not need to start a server or install Python. Public GitHub ingestion needs internet access; the current graph library also loads from a CDN.
 
 ## Install
 
-Open `desktop/release/AI-Codebase-X-Ray-0.8.2-arm64.dmg`, drag the application to Applications, and launch it. Replace the previous app when updating; data in Application Support is preserved. Version 0.8.2 adds a start screen with repository entry and saved scans, followed by a separate workspace with tests, pull-request availability and RAG at the top. Code exploration, impact analysis and activity remain below. Workspace links support reload and Back/Forward navigation. The earlier Phase 2 badge stays removed. This development build is unsigned and not notarized. macOS may require approving it in System Settings → Privacy & Security. A signed/notarized build is required for wider distribution. This artifact targets Apple Silicon Macs; Intel needs a separate build with an Intel Python runtime.
+Download version **0.9.0** from <https://production.donn00vcpdsrw.amplifyapp.com>. Windows uses the x64 EXE; Apple Silicon macOS uses the ARM64 DMG. Install over the previous version to preserve app data. No Python, Docker, AWS key, team key or login is required for hosted use.
+
+On first launch the app connects to AWS, generates an installation ID, and receives a new workspace ID and secret token. Windows DPAPI or macOS Keychain-backed Electron safeStorage encrypts the credential on disk. Future launches reuse it. Every API request is scoped to that workspace, including scans, knowledge indexes, questions, test reports, generated-suite downloads and cancellation. A fresh installation starts with an empty workspace.
+
+Installers are unsigned demo builds; macOS is not notarized. This Mac artifact targets Apple Silicon. Existing 0.8.x clients need this installer update because their shared-key setup flow is bundled in the desktop shell. Cloud UI-only updates after upgrading still load on reload.
 
 ## Local data and configuration
 
-The app starts its own backend on a dynamically selected loopback port and stops it when you quit. It does not depend on the browser server at port 8001.
+In optional built-in macOS mode, the app starts its own backend on a dynamically selected loopback port and stops it when you quit. It does not depend on the browser server at port 8001.
 
 Use **App → Open Data Folder** for:
 
@@ -19,13 +23,19 @@ Use **App → Open Data Folder** for:
 
 Default path: `~/Library/Application Support/AI Codebase X-Ray/`. Desktop history starts separately from the source checkout. To reuse earlier local scans, quit the app and copy the JSON files from the source checkout's `data/analyses/` into this `analyses/` directory. Keep the original files.
 
-Offline excerpts work without cloud model keys. To enable GPT, add a valid `OPENAI_API_KEY` to `backend.env`. Keys configured for a hosted backend belong on that server instead.
+Evidence excerpts need no chat model; trained retrieval can still call the embedding provider. Built-in mode can use the explicit hash baseline without cloud model keys. To enable GPT, add a valid `OPENAI_API_KEY` to `backend.env`. Keys configured for a hosted backend belong on that server instead.
 
 Version 0.7 adds feature discovery and restricted Python test execution. Install and start Docker Desktop, choose **App → Set Up Test Worker**, then use **Feature discovery and restricted tests** on an analysis. Test reports and progress are saved in `test-runs/`. The default worker has Python and pytest only; extra project dependencies require a prepared image. The older combined PR-check UI remains disabled in the desktop app. See [worker setup and limitations](../workers/README.md).
 
 ## Connect AWS
 
-Choose **App → Backend Settings**, select **Hosted backend (AWS)**, and enter the HTTPS origin and shared team access key. Save and restart. No user login is required. The app automatically attaches the team key only to that backend and uses a stable device ID for repository activity history. Model keys remain in AWS Secrets Manager. See [AWS deployment and connection commands](../infra/README.md); the private configuration script can connect this Mac without printing keys. Existing scans can be imported through the deployment script. Hosted analysis, graphs, retrieval, questions, history and automatic Python/JavaScript test generation are available. **Generate & run tests** creates missing tests in a temporary workspace, runs them in a private Fargate task and saves code, assumptions and results. Failed inferred checks are flagged for review. No test file needs to be committed to GitHub. Hosted UI updates load from AWS: use **View → Force Reload** (⌘⇧R) if the old panel is visible; this cloud update does not need a new DMG. Local Docker tests remain available in built-in mode.
+AWS is the default. **App → Backend Settings** is an advanced option for changing the backend origin; no access-key field exists. Each backend origin gets its own encrypted workspace credential. macOS can also use the built-in backend. Model keys remain in AWS Secrets Manager.
+
+`workspace-credentials.json` contains encrypted credentials, never a plaintext token. Keep it and the OS credential store when updating. Losing both local credentials and their backups loses anonymous workspace access; there is no account/password recovery flow. A rejected saved credential is preserved rather than silently replaced with a new empty workspace.
+
+The administrator-only `infra/migrate_workspace.py` copies legacy shared records into a chosen owner's private workspace without deleting originals. Its one-time private import is encrypted and removed when the app starts. Other installations do not inherit that legacy history. Do not distribute your credential file to teammates.
+
+Hosted analysis, cited semantic search, private activity and Python/JavaScript test generation are available. Tests run in a private Fargate task. Reports from other scans of the same repository remain visible within your workspace. Tests are bounded unit checks with inferred expectations, not complete feature validation. See [cloud test execution](../infra/TEST_EXECUTION.md).
 
 For generated ECS `.on.aws` addresses, the app uses Cloudflare DNS over HTTPS with system DNS fallback, through [Electron's resolver](https://www.electronjs.org/docs/latest/api/app#appconfigurehostresolveroptions). This avoids stale router DNS responses without changing macOS network settings. Other hosted domains use the default resolver.
 

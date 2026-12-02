@@ -28,7 +28,7 @@ flowchart LR
 - Each task is limited to 0.5 vCPU and 1 GiB RAM. The standard test deadline is 120 seconds, with bounded startup/bootstrap deadlines, logs and XML. The coordinator handles cancellation with ECS StopTask. Task storage is discarded on termination. Input snapshots expire through an S3 lifecycle rule; reports persist for saved history.
 - One team-wide active run is allowed, enforced by a DynamoDB lease. This bounds concurrency and prevents duplicate clicks from creating a batch of paid tasks. The queue has a dead-letter queue and age alarm.
 
-This is a restricted CI worker for the shared-team preview, not a certification of hostile-code containment or correctness. AWS-provided DNS can still resolve names; this is not an air-gapped machine. Repository tests and model-generated expectations can both be incomplete or misleading. Production public submissions need stronger tenant identity, quotas, abuse controls and additional isolation review.
+This is a restricted CI worker with workspace-scoped ownership, not a certification of hostile-code containment or correctness. AWS-provided DNS can still resolve names; this is not an air-gapped machine. Repository tests and model-generated expectations can both be incomplete or misleading. Anonymous workspace tokens and basic demo quotas are implemented. Production public submissions still need broader abuse controls, capacity testing and additional isolation review.
 
 The network design follows [AWS ECR private endpoint requirements](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html), [ECS task network isolation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/security-network.html), and [Fargate task-local volumes](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/bind-mounts.html).
 
@@ -55,8 +55,8 @@ docker build --platform linux/arm64 -t xray-cloud:staging .
 .venv/bin/python infra/deploy_tests.py --skip-app
 .venv/bin/python infra/verify_tests.py
 .venv/bin/python infra/verify_tests_api.py --public-dns
-# Validate generated tests for an existing scan (failed inferred checks may require review):
-.venv/bin/python infra/verify_tests_api.py --public-dns --analysis-id ANALYSIS_ID --accept-review
+# Validate a new private workspace and cross-workspace denial (inferred checks may require review):
+.venv/bin/python infra/verify_workspaces.py --public-dns --run-tests
 ```
 
 The validation actually runs controlled passing/isolation, failing, timeout and cancellation fixtures in Fargate and checks that their tasks stop. It never runs them on the host. Deployment manifests and validation output are ignored by Git. After validation, deploy the recorded controller image with `infra/deploy.py --image IMAGE_URI --skip-endpoint-check`, or omit `--skip-app` during the normal deployment to update the app automatically.
