@@ -22,6 +22,8 @@ infra/.test-deployment.json
 infra/.test-verification.json
 infra/.test-api-verification.json
 infra/.ui-image*.json
+infra/.website-deployment.json
+infra/.website-verification.json
 .DS_Store
 node_modules/
 *.log

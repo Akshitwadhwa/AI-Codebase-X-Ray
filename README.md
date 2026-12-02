@@ -1,5 +1,7 @@
 # AI Codebase X-Ray
 
+The public [Mac and Windows download website](https://production.donn00vcpdsrw.amplifyapp.com) is hosted on AWS Amplify with no website login. See [website deployment and user-isolation limits](website/README.md). The hosted application remains a shared team preview; a public download does not provide a private backend workspace.
+
 ## macOS desktop preview
 
 The `main` branch includes the desktop/AWS implementation, trained semantic search and repository-wide test history. The Apple Silicon macOS app has a bundled local backend and a hosted AWS mode. Version 0.8 adds a shared team access key and repository question/search history. See [teammate setup and contribution workflow](CONTRIBUTING.md), [desktop setup](desktop/README.md) and [AWS deployment, storage and monitoring](infra/README.md). Build the installer with `npm run desktop:dmg` after installing the desktop build dependencies.

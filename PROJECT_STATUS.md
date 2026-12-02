@@ -1,5 +1,13 @@
 # AI Codebase X-Ray — Project Status and Next Steps
 
+## Public AWS download portal — 2 December 2026
+
+Published the existing product-tour website on AWS Amplify at `https://production.donn00vcpdsrw.amplifyapp.com`, with both app/branch basic authentication disabled and no website sign-in control. The approved design and latest compact laptop styling are preserved. The FAQ now describes the trained semantic retrieval already implemented in the backend. Mac 0.8.2 ARM64 DMG and Windows 0.8.3 x64 EXE are mirrored from the public GitHub releases to versioned paths on the same AWS site. The static download manifest avoids per-visitor GitHub API lookup/rate limits. No team key or model credentials are published.
+
+Verified anonymous HTTPS access, security headers, complete hashes for both installers, ten simultaneous 1 KiB range requests and the live browser interface. This is a bounded download check, not a production load test. Deployment and verification are reproducible with `infra/deploy_website.py` and `infra/verify_website.py`; private state and local binaries are ignored by Git. A direct CloudFront distribution attempt required account verification; the failed empty setup was cleaned up after Amplify succeeded.
+
+Multi-user backend ownership is not implemented by this deployment. Client IDs group activity, saved analyses/test reports remain shared, and the demo backend still needs privately supplied team configuration. The website README specifies a no-login anonymous-workspace token and ownership plan. The existing one-scan-worker / one-test-slot limits remain; downloading installers does not consume those workers.
+
 ## Repository-wide AWS test history — 2 December 2026
 
 Fixed empty history when reopening the same repository through a new saved scan. Hosted test history now uses repository pointers and returns the latest 20 runs across scans, with original scan/commit labels and a warning that a report from another scan applies to its tested revision. Reports, generated suites and original metadata stay in place. Batched reads use the original run metadata, including status/commit updates from the existing coordinator. Local history remains per scan. Empty results and load errors are explicit, and Refresh worker retries history without replacing a displayed report.

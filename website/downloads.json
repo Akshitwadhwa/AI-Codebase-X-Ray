@@ -1,0 +1,20 @@
+{
+  "platforms": {
+    "mac": {
+      "version": "v0.8.2",
+      "filename": "AI-Codebase-X-Ray-0.8.2-arm64.dmg",
+      "size": 167943656,
+      "sha256": "078eed21546936962a724f6555281164e30823e17acf93adc084418af5ca45db",
+      "path": "/downloads/v0.8.2/AI-Codebase-X-Ray-0.8.2-arm64.dmg",
+      "source": "https://github.com/Akshitwadhwa/AI-Codebase-X-Ray/releases/download/v0.8.2/AI-Codebase-X-Ray-0.8.2-arm64.dmg"
+    },
+    "windows": {
+      "version": "v0.8.3",
+      "filename": "AI-Codebase-X-Ray-0.8.3-x64-Setup.exe",
+      "size": 121490279,
+      "sha256": "442ebd565558340bda5c078a1a3ec2534fec9e31fb7e2b962eb4424334f2de75",
+      "path": "/downloads/v0.8.3/AI-Codebase-X-Ray-0.8.3-x64-Setup.exe",
+      "source": "https://github.com/Akshitwadhwa/AI-Codebase-X-Ray/releases/download/v0.8.3/AI-Codebase-X-Ray-0.8.3-x64-Setup.exe"
+    }
+  }
+}
