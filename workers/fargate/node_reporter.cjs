@@ -1,5 +1,8 @@
 const path = require('node:path');
-const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&apos;' }[c]));
+const escape = s => String(s ?? '')
+  .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '\uFFFD')
+  .replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&apos;' }[c]));
 module.exports = async function* (events) {
   const cases = [];
   for await (const { type, data } of events) {

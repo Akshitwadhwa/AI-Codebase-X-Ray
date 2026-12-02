@@ -50,6 +50,8 @@ class FargateExecutor:
             if report.get('runtime') not in {'python', 'javascript'}:
                 raise RepositoryError('Unknown runtime in test report')
             result['cases'].extend({**case, 'runtime': report['runtime']} for case in parse_junit(report['xml'].encode()))
+            if '\x1b[' in report['xml']:
+                result['report_warning'] = 'Terminal formatting removed from XML diagnostics; test cases, assertions and failures are preserved.'
         result['logs'] = str(result.get('logs', ''))[-30000:]
         if result['status'] == 'completed' and not result['cases']:
             result.update(status='failed', report_warning='Worker returned no test-case evidence despite exit code zero')

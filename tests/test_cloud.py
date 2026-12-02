@@ -487,3 +487,20 @@ def test_unsupported_repository_is_not_submitted_and_names_its_language(cloud, t
     executor.run.assert_not_called()
     executor.stage.assert_not_called()
     assert saved['finished_at']
+
+
+def test_setup_only_python_repo_is_not_mislabelled_as_an_unsupported_language(cloud, tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+    from unittest.mock import Mock
+    from backend.cloud_tests import CloudTestJobs
+    from backend.cloud_test_worker import process_job
+    jobs=CloudTestJobs(cloud,cloud.queue_url)
+    job=jobs.start(result(tmp_path))
+    def clone(self,owner,repo,ref,target):
+        target.mkdir();(target/'setup.py').write_text('from setuptools import setup\nsetup(name="empty")')
+    monkeypatch.setattr('backend.cloud_test_worker.GitService._clone_ref',clone)
+    monkeypatch.setattr('backend.cloud_test_worker.GitService._run_git',lambda *args:CompletedProcess([],0,'a'*40))
+    executor=Mock();process_job(jobs,job['id'],executor=executor)
+    saved=jobs.get(job['id']);assert saved['status']=='no_tests'
+    assert 'No tests were submitted or executed' in saved['message']
+    executor.run.assert_not_called()

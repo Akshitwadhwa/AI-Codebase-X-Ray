@@ -92,8 +92,15 @@ def process_job(jobs, identifier, executor=None, shutdown=None):
                 job['support'] = inspect_support(checkout)
                 suites, languages, unsupported = existing_suites(checkout)
                 if not languages and not any(suites.values()):
-                    job['message'] = unsupported_message(job['support'])
-                    step('unsupported')
+                    supported_source = set(job['support']['languages']) & {'Python', 'JavaScript', 'JavaScript / JSX', 'TypeScript', 'TypeScript / TSX'}
+                    if unsupported:
+                        job['support']['unsupported'].append('existing test framework (' + ', '.join(unsupported[:5]) + ')')
+                    if not supported_source or job['support']['unsupported']:
+                        job['message'] = unsupported_message(job['support'])
+                        step('unsupported')
+                    else:
+                        job['message'] = 'No executable source unit or supported test suite was selected. No tests were submitted or executed; setup files and empty modules are not behavioral tests.'
+                        step('no_tests')
                     return
                 has_existing = any(suites.values())
                 job['warnings'] = sanitized_copy(checkout, source) if has_existing else source_snapshot(checkout, source)

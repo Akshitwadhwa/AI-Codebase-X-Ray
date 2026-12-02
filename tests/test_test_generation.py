@@ -140,3 +140,20 @@ def test_runtime_inventory_names_unsupported_languages_and_component_frameworks(
     assert 'Vue component tests' in support['unsupported']
     assert 'Go' in unsupported_message(support)
     assert 'No tests were executed' in unsupported_message(support)
+
+
+def test_automatic_jsx_runtime_is_selected_from_react_package_metadata(tmp_path):
+    (tmp_path/'package.json').write_text('{"dependencies":{"react":"19"}}')
+    (tmp_path/'Greeting.jsx').write_text('export default function Greeting(){return <p>Hello</p>;}')
+    targets,_=generation.generation_targets(analyze_source(tmp_path,'team/react','main'),tmp_path,{'javascript'})
+    assert len(targets)==1 and targets[0]['scope']=='react'
+
+
+def test_component_generation_rejects_calls_to_private_helpers(monkeypatch):
+    model_response(monkeypatch,[
+        {'name':'private helper','body':'const unit=await load();assert.equal(unit.getStatusText(),"paused");'},
+        {'name':'other','body':'const unit=await load();assert.equal(unit.getStatusText(),"active");'}])
+    target={'target':'Timer.tsx','runtime':'javascript','scope':'react',
+            'functions':{'Timer':[1,6],'getStatusText':[2,3]},'source':'fixture'}
+    with pytest.raises(generation.GenerationError,match='unavailable units: getStatusText'):
+        generation.generate_one(target,'fixture-key','fixture-model')

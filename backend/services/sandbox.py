@@ -126,6 +126,11 @@ def container_arguments(name: str, image_id: str):
 
 
 def parse_junit(data: bytes):
+    # Older Node reporters can include Testing Library's terminal colours in XML
+    # failure messages. Remove formatting, never cases or failure/error elements.
+    if len(data) > MAX_REPORT:
+        raise WorkerUnavailable('Invalid or oversized test report.')
+    data = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', data)
     if len(data) > MAX_REPORT or b'<!DOCTYPE' in data or b'<!ENTITY' in data:
         raise WorkerUnavailable('Invalid or oversized test report.')
     try:

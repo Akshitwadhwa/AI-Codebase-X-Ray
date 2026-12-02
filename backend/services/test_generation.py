@@ -81,6 +81,12 @@ def function_spans(result):
 
 def generation_targets(result, root, runtimes):
     spans = function_spans(result)
+    try:
+        package = root / 'package.json'
+        metadata = json.loads(package.read_text()) if package.is_file() and package.stat().st_size < 65536 else {}
+        react_project = 'react' in (metadata.get('dependencies', {}) | metadata.get('devDependencies', {}))
+    except (ValueError, TypeError, AttributeError, UnicodeError):
+        react_project = False
     targets = []
     for name in result.files:
         path = Path(name)
@@ -96,7 +102,7 @@ def generation_targets(result, root, runtimes):
             continue
         functions = spans.get(name, {})
         # Focus large UI modules on actual, independently callable function bodies.
-        component = path.suffix in {'.tsx', '.jsx'} and bool(re.search(r'''from\s*['"]react['"]|React\.''', source))
+        component = path.suffix in {'.tsx', '.jsx'} and (react_project or bool(re.search(r'''from\s*['"]react['"]|React\.''', source)))
         if path.suffix in {'.tsx', '.jsx'} and not component:
             continue  # Other JSX runtimes (Preact, Solid, Vue) need their own prepared runner.
         if component and (not functions or len(source) > 24000):
@@ -121,7 +127,12 @@ def generation_targets(result, root, runtimes):
             continue
         rank = 0 if path.parts[0] == 'api' else 1 if path.name == 'supabase.js' else 2
         loader = 'esm' if path.suffix in {'.mjs', '.ts', '.tsx', '.jsx'} or re.search(r'^\s*(?:import\s.+from|export\s)', source, re.M) else 'script'
+        exports = [next(name for name in match if name) for match in re.findall(r'\bexport\s+(?:async\s+)?function\s+(\w+)|\bexport\s+(?:const|let|var|class)\s+(\w+)', source)]
+        if component:
+            functions = {name: span for name, span in functions.items()
+                         if not any(other[0] <= span[0] and other[1] >= span[1] and other != span for other in functions.values())}
         targets.append({'target': name, 'runtime': runtime, 'scope': scope, 'loader': loader,
+                        'exports': exports,
                         'functions': selected if scope == 'functions' else functions,
                         'source': redact_source(source[:24000]), 'rank': rank})
     maximum = max(1, min(int(os.getenv('XRAY_MAX_GENERATED_MODULES', '8')), 12))
@@ -155,6 +166,8 @@ For loader=esm modules (.mjs, .ts and ESM .js): unit=await load({globals:{},impo
 For scope=react: load ACTUAL TSX/JSX with await load({imports:{'lucide-react':{Sun:()=>null,Moon:()=>null}}}). Supply mocks for all unavailable UI dependencies.
 Mock CSS side-effect imports with {'./Component.css':{}}. Mock framer-motion with {motion:{div:'div',img:'img'},AnimatePresence:({children})=>children} (include every tag used).
 unit.default is a default-exported component. Use await unit.ui.render(unit.default, props), then unit.ui.getByRole/getByText/queryByRole/queryByText.
+Pass the COMPONENT FUNCTION to ui.render, never React.createElement(...) or an already created element. Use actual exported component names only; nested/private helper functions cannot be called through unit.
+Do not invent accessibility roles: a plain div is not role=presentation. For decorative containers use unit.ui.container.querySelector with selectors grounded in the source.
 Use await unit.ui.click(element) and await unit.ui.change(input, value) for interactions; React updates are flushed using act. Each test cleans up the DOM.
 Use normal JavaScript ONLY: do not write JSX in test bodies. unit.ui.React.createElement can build children and mocked components.
 Assert rendered labels, conditional content, disabled states, callback arguments or state changes. Merely rendering without behavioral assertions is not useful.
@@ -186,7 +199,7 @@ def generate_one(target, key, model):
     payload = {'model': model, 'max_completion_tokens': 3400, 'temperature': 0.2, 'store': False,
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'generated_test', 'strict': True, 'schema': schema}},
         'messages': [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': json.dumps({
-            k: target[k] for k in ['target', 'runtime', 'scope', 'functions', 'source', 'loader'] if k in target})}]}
+            k: target[k] for k in ['target', 'runtime', 'scope', 'functions', 'source', 'loader', 'exports'] if k in target})}]}
     request = urllib.request.Request('https://api.openai.com/v1/chat/completions', data=json.dumps(payload).encode(),
         headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
     try:
@@ -210,6 +223,8 @@ def generate_one(target, key, model):
             error.generated_code = case_body
             raise error
         allowed = set(target['functions']) | {'handler', 'window', 'globals', 'default', 'ui'}
+        if target['scope'] == 'react':
+            allowed = {'default', 'ui'} | set(target.get('exports', []))
         unknown = set(re.findall(r'\bunit\.(\w+)', case_body)) - allowed
         if target['runtime'] == 'javascript' and unknown:
             error = GenerationError('Generated test accesses unavailable units: ' + ', '.join(sorted(unknown)))

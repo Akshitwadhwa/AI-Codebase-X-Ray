@@ -60,3 +60,13 @@ test('React TSX tests render actual components, flush hook state, rerender props
       });`
   });
 });
+
+test('JUnit reporter strips terminal controls and escapes failure text without hiding the failure',async()=>{
+  const reporter=require('../node_reporter.cjs');
+  async function* events(){yield {type:'test:fail',data:{name:'bad <query>',file:__filename,
+    details:{error:{message:'\x1b[31m<missing> & "quoted"\x1b[0m\x01'},duration_ms:1}}};}
+  let xml='';for await(const part of reporter(events()))xml+=part;
+  assert.doesNotMatch(xml,/[\x00-\x08\x0B\x0C\x0E-\x1F]/);
+  assert.match(xml,/<failure message="&lt;missing&gt; &amp; &quot;quoted&quot;/);
+  assert.match(xml,/tests="1"/);
+});

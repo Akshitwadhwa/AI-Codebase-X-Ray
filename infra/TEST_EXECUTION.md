@@ -73,7 +73,7 @@ Run the manual **Build trusted test worker** GitHub Actions workflow on `main`. 
 .venv/bin/python infra/import_worker_image.py /path/to/worker-image.tar --output /tmp/worker-image.json
 ```
 
-Use that immutable image digest for the test stack's `TestImage` parameter. Update `ControllerImage` with the matching application source image, wait for the coordinator rollout, then deploy the API. Runtime dependencies require a full worker build; `build_ui_image.py` only updates application sources and copies dependency manifests for downloaded test-suite reproduction.
+Deploy the matching source and complete worker images with `infra/deploy_tests.py --controller-image APPLICATION_IMAGE --test-image WORKER_REPO@sha256:DIGEST --skip-app`. Run `infra/verify_react_tests.py --output /tmp/typed-worker-verification.json`, then deploy the API. The verifier executes real typed-source, React interaction and Node isolation fixtures in the private task. Runtime dependencies require a full worker build; `build_ui_image.py` only updates application sources and copies dependency manifests for downloaded test-suite reproduction.
 
 For local development checks (trusted fixtures only):
 
