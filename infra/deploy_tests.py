@@ -22,7 +22,11 @@ def main():
     parser.add_argument('--stack', default='codebase-xray-tests')
     parser.add_argument('--bootstrap-only', action='store_true')
     parser.add_argument('--skip-app', action='store_true', help='Validate actual Fargate execution before enabling the application')
+    parser.add_argument('--controller-image', help='Use an application source image already published to this stack ECR')
+    parser.add_argument('--test-image', help='Use a complete prepared worker image pinned by sha256 digest')
     args = parser.parse_args()
+    if bool(args.controller_image) != bool(args.test_image):
+        parser.error('Provide both --controller-image and --test-image')
     s = boto3.Session(profile_name=args.profile, region_name=args.region)
     cf = s.client('cloudformation')
     foundation, base = outputs(cf, 'codebase-xray-cloud')
@@ -57,19 +61,28 @@ def main():
     if args.bootstrap_only:
         print('Private test network ready. Build the two images before deploying tests.', flush=True)
         return
-    registry = base['ImageRepository'].split('/')[0]
-    suffix = uuid.uuid4().hex[:12]
-    controller = base['ImageRepository'] + ':tests-' + suffix
-    worker = found['ImageRepository'] + ':python-' + suffix
-    with docker_environment(s, registry) as environment:
-        for local, remote in [('xray-cloud:staging', controller), ('xray-fargate-tests:staging', worker)]:
-            subprocess.run(['docker', 'tag', local, remote], env=environment, check=True)
-            subprocess.run(['docker', 'push', remote], env=environment, check=True)
-    # Pin task execution to image digests, not mutable references.
-    ecr = s.client('ecr')
-    name = found['ImageRepository'].split('/', 1)[1]
-    digest = ecr.describe_images(repositoryName=name, imageIds=[{'imageTag': 'python-' + suffix}])['imageDetails'][0]['imageDigest']
-    values.update(ControllerImage=controller, TestImage=found['ImageRepository'] + '@' + digest)
+    if args.controller_image:
+        controller = args.controller_image
+        if not controller.startswith(base['ImageRepository'] + ':') and not controller.startswith(base['ImageRepository'] + '@sha256:'):
+            raise ValueError('Use a controller image from the application ECR repository')
+        import re
+        if not re.fullmatch(re.escape(found['ImageRepository']) + r'@sha256:[a-f0-9]{64}', args.test_image):
+            raise ValueError('Use an immutable worker digest from the test ECR repository')
+        worker = args.test_image
+    else:
+        registry = base['ImageRepository'].split('/')[0]
+        suffix = uuid.uuid4().hex[:12]
+        controller = base['ImageRepository'] + ':tests-' + suffix
+        worker = found['ImageRepository'] + ':python-' + suffix
+        with docker_environment(s, registry) as environment:
+            for local, remote in [('xray-cloud:staging', controller), ('xray-fargate-tests:staging', worker)]:
+                subprocess.run(['docker', 'tag', local, remote], env=environment, check=True)
+                subprocess.run(['docker', 'push', remote], env=environment, check=True)
+        # Pin task execution to image digests, not mutable references.
+        name = found['ImageRepository'].split('/', 1)[1]
+        digest = s.client('ecr').describe_images(repositoryName=name, imageIds=[{'imageTag': 'python-' + suffix}])['imageDetails'][0]['imageDigest']
+        worker = found['ImageRepository'] + '@' + digest
+    values.update(ControllerImage=controller, TestImage=worker)
     cf.update_stack(StackName=args.stack, TemplateBody=body, Capabilities=['CAPABILITY_IAM'],
         Parameters=[{'ParameterKey': k, 'ParameterValue': v} for k, v in values.items()])
     found = wait(cf, args.stack)

@@ -40,7 +40,7 @@ function contextFor(options = {}) {
   const context = vm.createContext({ module, exports: module.exports,
     window: {}, console, URL, URLSearchParams, AbortController, TextEncoder, TextDecoder,
     process: { env: {}, cwd: () => ROOT },
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, setInterval, clearInterval,
     fetch: async () => { throw new Error('External fetch must be mocked in generated unit tests'); },
     ...options.globals });
   return context;

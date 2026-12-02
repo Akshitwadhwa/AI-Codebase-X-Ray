@@ -153,6 +153,7 @@ Always call await load(options) per case. Do not require/import the production m
 For scope=functions: unit=await load({globals:{mockName:mockValue}}) returns listed ACTUAL functions, unit.functionName(...).
 For loader=esm modules (.mjs, .ts and ESM .js): unit=await load({globals:{},imports:{specifier:mockExports}}) returns the ACTUAL exported namespace. A default export is unit.default.
 For scope=react: load ACTUAL TSX/JSX with await load({imports:{'lucide-react':{Sun:()=>null,Moon:()=>null}}}). Supply mocks for all unavailable UI dependencies.
+Mock CSS side-effect imports with {'./Component.css':{}}. Mock framer-motion with {motion:{div:'div',img:'img'},AnimatePresence:({children})=>children} (include every tag used).
 unit.default is a default-exported component. Use await unit.ui.render(unit.default, props), then unit.ui.getByRole/getByText/queryByRole/queryByText.
 Use await unit.ui.click(element) and await unit.ui.change(input, value) for interactions; React updates are flushed using act. Each test cleans up the DOM.
 Use normal JavaScript ONLY: do not write JSX in test bodies. unit.ui.React.createElement can build children and mocked components.

@@ -14,7 +14,7 @@ function runTypedFixture(files) {
     for (const [name, code] of Object.entries(files)) fs.writeFileSync(path.join(directory,name),code);
     const environment={...process.env,XRAY_RUNTIME_MODULES:modules};
     delete environment.NODE_TEST_CONTEXT; // A nested runner would otherwise silently skip every file.
-    const result=spawnSync(process.execPath,['--experimental-vm-modules','--test','check.test.cjs'],{
+    const result=spawnSync(process.execPath,['--experimental-vm-modules','--test','--test-reporter=tap','check.test.cjs'],{
       cwd:directory,encoding:'utf8',timeout:20000,env:environment});
     assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
     assert.match(result.stdout,/# pass [1-9]/,result.stdout); // Prove the child actually executed checks.
