@@ -1,0 +1,79 @@
+{
+  "name": "ai-codebase-x-ray",
+  "productName": "AI Codebase X-Ray",
+  "version": "0.8.2",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "description": "Repository architecture, cited answers, and impact review on your Mac",
+  "author": "AI Codebase X-Ray Team",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "desktop:dev": "electron .",
+    "desktop:backend": "node desktop/build-backend.cjs",
+    "desktop:pack": "npm run desktop:backend && electron-builder --mac dir --publish never",
+    "desktop:dmg": "npm run desktop:backend && electron-builder --mac dmg --publish never",
+    "desktop:check": "node --test desktop/tests/*.test.cjs",
+    "worker:build": "docker build -t xray-python-tests:0.1 workers/python"
+  },
+  "build": {
+    "appId": "com.codebasexray.desktop",
+    "productName": "AI Codebase X-Ray",
+    "directories": {
+      "output": "desktop/release"
+    },
+    "files": [
+      "desktop/*.cjs",
+      "desktop/settings.html",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "workers/python",
+        "to": "workers/python"
+      },
+      {
+        "from": "desktop/backend-dist/xray-backend",
+        "to": "backend"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null,
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "AI Codebase X-Ray",
+      "contents": [
+        {
+          "x": 160,
+          "y": 180,
+          "type": "file"
+        },
+        {
+          "x": 450,
+          "y": 180,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "artifactName": "AI-Codebase-X-Ray-${version}-${arch}.${ext}"
+  },
+  "overrides": {
+    "minimatch": "11.0.9"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,0 +1,12 @@
+.git
+.venv
+.env*
+**/.env*
+node_modules
+data
+desktop
+output
+tests
+eval
+**/__pycache__
+.DS_Store

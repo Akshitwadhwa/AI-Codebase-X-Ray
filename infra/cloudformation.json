@@ -1,0 +1,95 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "AI Codebase X-Ray: durable artifacts, history, queued scans and ECS worker",
+  "Parameters": {
+    "VpcId": {"Type": "AWS::EC2::VPC::Id"},
+    "SubnetIds": {"Type": "List<AWS::EC2::Subnet::Id>"},
+    "WorkerImage": {"Type": "String", "Default": ""}
+  },
+  "Conditions": {"HasImage": {"Fn::Not": [{"Fn::Equals": [{"Ref": "WorkerImage"}, ""]}]}},
+  "Resources": {
+    "Images": {
+      "Type": "AWS::ECR::Repository",
+      "Properties": {"ImageScanningConfiguration": {"ScanOnPush": true}, "ImageTagMutability": "IMMUTABLE"}
+    },
+    "Artifacts": {
+      "Type": "AWS::S3::Bucket", "DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BucketEncryption": {"ServerSideEncryptionConfiguration": [{"ServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]},
+        "VersioningConfiguration": {"Status": "Enabled"},
+        "LifecycleConfiguration": {"Rules": [{"Id": "ExpireTestInputs", "Status": "Enabled", "Prefix": "test-inputs/", "ExpirationInDays": 1, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}}]},
+        "PublicAccessBlockConfiguration": {"BlockPublicAcls": true, "BlockPublicPolicy": true, "IgnorePublicAcls": true, "RestrictPublicBuckets": true}
+      }
+    },
+    "ArtifactPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {"Bucket": {"Ref": "Artifacts"}, "PolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Deny", "Principal": "*", "Action": "s3:*", "Resource": [{"Fn::GetAtt": ["Artifacts", "Arn"]}, {"Fn::Sub": "${Artifacts.Arn}/*"}], "Condition": {"Bool": {"aws:SecureTransport": "false"}}}]}}
+    },
+    "Metadata": {
+      "Type": "AWS::DynamoDB::Table", "DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [{"AttributeName": "pk", "AttributeType": "S"}, {"AttributeName": "sk", "AttributeType": "S"}, {"AttributeName": "gsi1pk", "AttributeType": "S"}, {"AttributeName": "gsi1sk", "AttributeType": "S"}],
+        "KeySchema": [{"AttributeName": "pk", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
+        "GlobalSecondaryIndexes": [{"IndexName": "recent", "KeySchema": [{"AttributeName": "gsi1pk", "KeyType": "HASH"}, {"AttributeName": "gsi1sk", "KeyType": "RANGE"}], "Projection": {"ProjectionType": "ALL"}}],
+        "PointInTimeRecoverySpecification": {"PointInTimeRecoveryEnabled": true},
+        "SSESpecification": {"SSEEnabled": true}
+      }
+    },
+    "DeadLetters": {"Type": "AWS::SQS::Queue", "Properties": {"SqsManagedSseEnabled": true, "MessageRetentionPeriod": 1209600}},
+    "ScanQueue": {"Type": "AWS::SQS::Queue", "Properties": {"SqsManagedSseEnabled": true, "VisibilityTimeout": 900, "ReceiveMessageWaitTimeSeconds": 20, "RedrivePolicy": {"deadLetterTargetArn": {"Fn::GetAtt": ["DeadLetters", "Arn"]}, "maxReceiveCount": 3}}},
+    "Secrets": {
+      "Type": "AWS::SecretsManager::Secret", "DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain",
+      "Properties": {"Description": "X-Ray server-side model keys and team access key", "GenerateSecretString": {"SecretStringTemplate": "{}", "GenerateStringKey": "XRAY_TEAM_KEY", "PasswordLength": 48, "ExcludePunctuation": true}}
+    },
+    "Logs": {"Type": "AWS::Logs::LogGroup", "Properties": {"RetentionInDays": 14}},
+    "Cluster": {"Type": "AWS::ECS::Cluster", "Properties": {"ClusterSettings": [{"Name": "containerInsights", "Value": "enabled"}]}},
+    "ExecutionRole": {"Type": "AWS::IAM::Role", "Properties": {
+      "AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "ecs-tasks.amazonaws.com"}, "Action": "sts:AssumeRole"}]},
+      "ManagedPolicyArns": ["arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"]
+    }},
+    "InfrastructureRole": {"Type": "AWS::IAM::Role", "Properties": {
+      "AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "ecs.amazonaws.com"}, "Action": "sts:AssumeRole"}]},
+      "ManagedPolicyArns": ["arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices"]
+    }},
+    "AppRole": {"Type": "AWS::IAM::Role", "Properties": {
+      "AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "ecs-tasks.amazonaws.com"}, "Action": "sts:AssumeRole"}]},
+      "Policies": [{"PolicyName": "XRayData", "PolicyDocument": {"Version": "2012-10-17", "Statement": [
+        {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": {"Fn::Sub": "${Artifacts.Arn}/*"}},
+        {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": {"Fn::GetAtt": ["Artifacts", "Arn"]}},
+        {"Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"], "Resource": [{"Fn::GetAtt": ["Metadata", "Arn"]}, {"Fn::Sub": "${Metadata.Arn}/index/*"}]},
+        {"Effect": "Allow", "Action": ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], "Resource": {"Fn::GetAtt": ["ScanQueue", "Arn"]}},
+        {"Effect": "Allow", "Action": ["secretsmanager:GetSecretValue"], "Resource": {"Ref": "Secrets"}}
+      ]}}]
+    }},
+    "WorkerSecurityGroup": {"Type": "AWS::EC2::SecurityGroup", "Properties": {"GroupDescription": "X-Ray scan worker: no inbound traffic", "VpcId": {"Ref": "VpcId"}}},
+    "WorkerTask": {"Type": "AWS::ECS::TaskDefinition", "Condition": "HasImage", "Properties": {
+      "RequiresCompatibilities": ["FARGATE"], "NetworkMode": "awsvpc", "Cpu": "512", "Memory": "2048",
+      "RuntimePlatform": {"CpuArchitecture": "ARM64", "OperatingSystemFamily": "LINUX"},
+      "ExecutionRoleArn": {"Fn::GetAtt": ["ExecutionRole", "Arn"]}, "TaskRoleArn": {"Fn::GetAtt": ["AppRole", "Arn"]},
+      "ContainerDefinitions": [{"Name": "scan-worker", "Image": {"Ref": "WorkerImage"}, "Essential": true, "User": "10001:10001", "Command": ["python", "-m", "backend.cloud_worker"],
+        "Environment": [{"Name": "XRAY_CLOUD", "Value": "1"}, {"Name": "AWS_DEFAULT_REGION", "Value": {"Ref": "AWS::Region"}}, {"Name": "XRAY_BUCKET", "Value": {"Ref": "Artifacts"}}, {"Name": "XRAY_TABLE", "Value": {"Ref": "Metadata"}}, {"Name": "XRAY_SCAN_QUEUE", "Value": {"Ref": "ScanQueue"}}],
+        "LogConfiguration": {"LogDriver": "awslogs", "Options": {"awslogs-group": {"Ref": "Logs"}, "awslogs-region": {"Ref": "AWS::Region"}, "awslogs-stream-prefix": "worker"}}
+      }]
+    }},
+    "WorkerService": {"Type": "AWS::ECS::Service", "Condition": "HasImage", "Properties": {
+      "Cluster": {"Ref": "Cluster"}, "TaskDefinition": {"Ref": "WorkerTask"}, "DesiredCount": 1, "LaunchType": "FARGATE",
+      "DeploymentConfiguration": {"MinimumHealthyPercent": 0, "MaximumPercent": 100},
+      "NetworkConfiguration": {"AwsvpcConfiguration": {"AssignPublicIp": "ENABLED", "Subnets": {"Ref": "SubnetIds"}, "SecurityGroups": [{"Ref": "WorkerSecurityGroup"}]}}
+    }},
+    "QueueAgeAlarm": {"Type": "AWS::CloudWatch::Alarm", "Properties": {"AlarmDescription": "X-Ray scans waiting longer than five minutes", "Namespace": "AWS/SQS", "MetricName": "ApproximateAgeOfOldestMessage", "Dimensions": [{"Name": "QueueName", "Value": {"Fn::GetAtt": ["ScanQueue", "QueueName"]}}], "Statistic": "Maximum", "Period": 60, "EvaluationPeriods": 3, "Threshold": 300, "ComparisonOperator": "GreaterThanThreshold", "TreatMissingData": "notBreaching"}},
+    "Dashboard": {"Type": "AWS::CloudWatch::Dashboard", "Properties": {
+      "DashboardName": {"Fn::Sub": "${AWS::StackName}-monitoring"},
+      "DashboardBody": {"Fn::Sub": "{\"widgets\":[{\"type\":\"metric\",\"x\":0,\"y\":0,\"width\":12,\"height\":6,\"properties\":{\"title\":\"Container CPU\",\"region\":\"${AWS::Region}\",\"metrics\":[[\"AWS/ECS\",\"CPUUtilization\",\"ClusterName\",\"${Cluster}\",\"ServiceName\",\"codebase-xray-api\"]],\"period\":60,\"stat\":\"Average\"}},{\"type\":\"metric\",\"x\":12,\"y\":0,\"width\":12,\"height\":6,\"properties\":{\"title\":\"Scan backlog and age\",\"region\":\"${AWS::Region}\",\"metrics\":[[\"AWS/SQS\",\"ApproximateNumberOfMessagesVisible\",\"QueueName\",\"${ScanQueue.QueueName}\"],[\"AWS/SQS\",\"ApproximateAgeOfOldestMessage\",\"QueueName\",\"${ScanQueue.QueueName}\"]],\"period\":60,\"stat\":\"Maximum\"}},{\"type\":\"log\",\"x\":0,\"y\":6,\"width\":24,\"height\":6,\"properties\":{\"title\":\"Recent API and worker logs\",\"region\":\"${AWS::Region}\",\"query\":\"SOURCE '${Logs}' | fields @timestamp, @message | sort @timestamp desc | limit 50\"}}]}"}
+    }}
+  },
+  "Outputs": {
+    "ImageRepository": {"Value": {"Fn::GetAtt": ["Images", "RepositoryUri"]}},
+    "Bucket": {"Value": {"Ref": "Artifacts"}}, "Table": {"Value": {"Ref": "Metadata"}},
+    "Queue": {"Value": {"Ref": "ScanQueue"}}, "SecretArn": {"Value": {"Ref": "Secrets"}},
+    "Logs": {"Value": {"Ref": "Logs"}}, "ClusterArn": {"Value": {"Fn::GetAtt": ["Cluster", "Arn"]}},
+    "ExecutionRoleArn": {"Value": {"Fn::GetAtt": ["ExecutionRole", "Arn"]}},
+    "InfrastructureRoleArn": {"Value": {"Fn::GetAtt": ["InfrastructureRole", "Arn"]}},
+    "AppRoleArn": {"Value": {"Fn::GetAtt": ["AppRole", "Arn"]}}
+  }
+}

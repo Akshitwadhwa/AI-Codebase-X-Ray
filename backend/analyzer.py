@@ -15,7 +15,7 @@ from .models import AnalysisResult, AnalysisSummary, DocumentExcerpt, ImportReco
 
 
 IGNORED_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "env", "dist", "build", "coverage"}
-LANGUAGES = {".py": "Python", ".js": "JavaScript", ".jsx": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript"}
+LANGUAGES = {".py": "Python", ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript"}
 TEXT_EXTENSIONS = set(LANGUAGES) | {".md", ".json", ".yml", ".yaml", ".css", ".html"}
 DOCUMENT_NAMES = {
     ".gitignore",
@@ -259,7 +259,7 @@ def _resolve_import(import_record: ImportRecord, known_files: set[str]) -> str |
         base = Path(import_record.file_path).parent / imported
         candidate_names = {str(base).replace("\\", "/")}
     for candidate in candidate_names:
-        for suffix in ("", ".py", ".js", ".jsx", ".ts", ".tsx"):
+        for suffix in ("", ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx"):
             normalized = candidate.lstrip("./") + suffix
             if normalized in known_files:
                 return normalized

@@ -5,7 +5,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 import tempfile
 import urllib.error
 import urllib.request
@@ -170,33 +169,24 @@ class GitService:
         return CiReport(ref=resolved, available=workflows_provided or checks_provided, runs=workflows + checks)
 
     def run_pytest(self, owner: str, repo: str, ref: str) -> PytestResult:
-        """Clone ref into a temp directory, run pytest, then delete the checkout."""
+        """Execute tests only through the restricted worker, never the host Python."""
+        from .sandbox import run_restricted, sanitized_copy
         owner, repo = self._identity(owner, repo)
         resolved = self._validate_ref(ref)
         with tempfile.TemporaryDirectory(prefix="xray-ci-") as temporary:
             checkout = Path(temporary) / "checkout"
             self._clone_ref(owner, repo, resolved, checkout)
-            try:
-                completed = subprocess.run(
-                    [sys.executable, "-m", "pytest"],
-                    cwd=checkout,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=PYTEST_TIMEOUT_SECONDS,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired as exc:
-                raise GitError("pytest timed out on the pull request branch") from exc
-            except FileNotFoundError as exc:
-                raise GitError("pytest is not available on the server") from exc
-            stdout, stdout_truncated = _cap(_redact(completed.stdout or ""), MAX_OUTPUT_CHARS)
-            stderr, stderr_truncated = _cap(_redact(completed.stderr or ""), MAX_OUTPUT_CHARS)
+            source = Path(temporary) / 'input'
+            sanitized_copy(checkout, source)
+            execution = run_restricted(source, timeout=PYTEST_TIMEOUT_SECONDS)
+            if execution['status'] == 'timed_out':
+                raise GitError('Restricted pytest worker timed out')
+            stdout, stdout_truncated = _cap(_redact(execution.get('logs', '')), MAX_OUTPUT_CHARS)
+            stderr, stderr_truncated = _cap(_redact(execution.get('report_warning') or ''), MAX_OUTPUT_CHARS)
             result = PytestResult(
                 repository=f"{owner}/{repo}",
                 ref=resolved,
-                exit_code=completed.returncode,
+                exit_code=execution.get('exit_code', 1),
                 stdout=stdout,
                 stderr=stderr,
                 command=PYTEST_COMMAND,
@@ -206,6 +196,8 @@ class GitService:
         return result
 
     def check(self, target: str, branch: str | None = None, base: str | None = None) -> GitCheckResult:
+        if os.getenv("XRAY_DESKTOP") == "1":
+            raise GitError("Pull-request test execution is not available in the desktop preview. Repository scanning, graphs, and questions are available. Connect a hosted backend with restricted test workers for CI checks.")
         resolved = self._resolve(target, branch, base)
         warnings: list[str] = []
         compare_head = resolved.head_ref
@@ -232,7 +224,7 @@ class GitService:
         except GitError as exc:
             warnings.append(str(exc))
             ci = CiReport(ref=file_ref, available=False, runs=[])
-        pytest_result = self.run_pytest(resolved.head_owner, resolved.head_repo, resolved.head_ref)
+        pytest_result = self.run_pytest(resolved.head_owner, resolved.head_repo, file_ref)
         return GitCheckResult(
             repository=f"{resolved.owner}/{resolved.repo}",
             base=resolved.base,

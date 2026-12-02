@@ -235,6 +235,7 @@ def test_vector_retrieval_stores_embeddings_and_finds_sqlite(tmp_path: Path) -> 
 
 
 def test_ask_endpoint_compares_two_offline_answers(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / ".gitignore").write_text(".env\n", encoding="utf-8")
     result = analyze_source(tmp_path / "src", "demo/app", "main")
