@@ -1,0 +1,171 @@
+{
+  "slides": 15,
+  "slideSize": {
+    "width": 1280,
+    "height": 720
+  },
+  "sources": [
+    {
+      "slide": 1,
+      "sources": [
+        "README.md:1-101",
+        "backend/gateway.py:61-367",
+        "package.json:1-78"
+      ]
+    },
+    {
+      "slide": 2,
+      "sources": [
+        "backend/services/retrieval.py:21-75",
+        "backend/graph.py:382-515",
+        "backend/services/knowledge.py:11-14,70-95"
+      ]
+    },
+    {
+      "slide": 3,
+      "sources": [
+        "Zhang et al. (2023), RepoCoder, EMNLP, https://aclanthology.org/2023.emnlp-main.151.pdf",
+        "Liu, Xu and McAuley (2024), RepoBench, ICLR, https://proceedings.iclr.cc/paper_files/paper/2024/file/d191ba4c8923ed8fd8935b7c98658b5f-Paper-Conference.pdf",
+        "Peng et al. (2026), SWE-QA: Can Language Models Answer Repository-level Code Questions?, Findings of ACL, https://aclanthology.org/2026.findings-acl.402/"
+      ]
+    },
+    {
+      "slide": 4,
+      "sources": [
+        "backend/gateway.py:226-253,266-345",
+        "backend/analyzer.py:269-330",
+        "backend/cloud_test_worker.py:79-123"
+      ]
+    },
+    {
+      "slide": 5,
+      "sources": [
+        "requirements.txt:1-12",
+        "requirements-cloud.txt:1-2",
+        "frontend/graph.js:109-111,152-190",
+        "desktop/main.cjs:1-29",
+        "backend/cloud.py:34-44"
+      ]
+    },
+    {
+      "slide": 6,
+      "sources": [
+        "backend/gateway.py:150-152,171-191",
+        "backend/cloud_worker.py:17-42",
+        "backend/cloud_test_worker.py:61-147",
+        "backend/services/fargate.py:58-102",
+        "backend/services/orchestrator.py:24-33"
+      ]
+    },
+    {
+      "slide": 7,
+      "sources": [
+        "backend/cloud_worker.py:24-38",
+        "backend/gateway.py:226-253",
+        "backend/services/knowledge.py:114-127,158-187"
+      ]
+    },
+    {
+      "slide": 8,
+      "sources": [
+        "backend/analyzer.py:18,35-43,80-189,254-265",
+        "backend/graph.py:200-326,382-408"
+      ]
+    },
+    {
+      "slide": 9,
+      "sources": [
+        "backend/services/embedding.py:14-17,49-63",
+        "backend/services/knowledge.py:11-14,70-127",
+        "backend/services/retrieval.py:36-75",
+        "backend/services/orchestrator.py:28-33",
+        "backend/providers.py:155-179"
+      ]
+    },
+    {
+      "slide": 10,
+      "sources": [
+        "backend/cloud_test_worker.py:33-58,91-136",
+        "backend/services/test_generation.py:77-114,158-234",
+        "backend/services/sandbox.py:115-125",
+        "backend/cloud_tests.py:53-86",
+        "infra/TEST_EXECUTION.md:1-46"
+      ]
+    },
+    {
+      "slide": 11,
+      "sources": [
+        "infra/cloudformation.json:16-78",
+        "infra/test_stack.py:23-85",
+        "backend/cloud.py:34-138",
+        "backend/main.py:20-41",
+        "backend/services/fargate.py:58-102",
+        "PROJECT_STATUS.md:3-17,64-68",
+        "AWS icon source: https://github.com/awslabs/aws-icons-for-plantuml"
+      ]
+    },
+    {
+      "slide": 12,
+      "sources": [
+        "eval/semantic_search_results.md:3-17",
+        "eval/run_retrieval_eval.py:17-45",
+        "eval/semantic_search_cases.json:1-12",
+        "Screenshot inventory: no application image assets found in the current checkout"
+      ]
+    },
+    {
+      "slide": 13,
+      "sources": [
+        "https://codescene.com/product/code-health",
+        "https://codescene.com/product/integrations",
+        "https://helpcenter.codescene.com/articles/1844075-how-to-assess-coupling-health-in-codescene",
+        "https://helpcenter.codescene.com/help/articles/6364020-frequently-asked-questions",
+        "https://codescene.com/contact-us-about-codescene-ace",
+        "Logo: https://codescene.com/ (inline nav-logo SVG)"
+      ]
+    },
+    {
+      "slide": 14,
+      "sources": [
+        "Proposed integration design for this presentation; no implemented CodeScene connector",
+        "backend/gateway.py:74-116,226-345",
+        "backend/cloud_test_worker.py:85-112",
+        "https://codescene.com/product/integrations"
+      ]
+    },
+    {
+      "slide": 15,
+      "sources": [
+        "backend/services/orchestrator.py:24-33",
+        "backend/cloud.py:34-138",
+        "backend/cloud_tests.py:53-86",
+        "https://aclanthology.org/2023.emnlp-main.151/",
+        "https://proceedings.iclr.cc/paper_files/paper/2024/file/d191ba4c8923ed8fd8935b7c98658b5f-Paper-Conference.pdf",
+        "https://aclanthology.org/2026.findings-acl.402/",
+        "https://codescene.com/product/integrations"
+      ]
+    }
+  ],
+  "placeholders": [
+    "Team member names",
+    "Faculty mentor",
+    "Four application screenshots"
+  ],
+  "benchmark": {
+    "hash": [
+      0.1,
+      0.2,
+      0.13
+    ],
+    "semantic": [
+      0.8,
+      0.9,
+      0.85
+    ],
+    "hybrid": [
+      0.7,
+      0.9,
+      0.8
+    ]
+  }
+}
