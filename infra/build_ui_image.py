@@ -88,11 +88,15 @@ def main():
         paths = list((ROOT / 'frontend').rglob('*'))
         if args.include_backend:
             paths.extend((ROOT / 'backend').rglob('*'))
+            paths.extend(ROOT / 'workers/fargate' / name for name in ['package.json', 'package-lock.json'])
         for path in sorted(paths):
-            if not path.is_file() or path.is_symlink() or path.suffix not in {'.html', '.css', '.js', '.py', '.cjs'}:
+            runtime_manifest = path.parent == ROOT / 'workers/fargate' and path.name in {'package.json', 'package-lock.json'}
+            if not path.is_file() or path.is_symlink() or not runtime_manifest and path.suffix not in {'.html', '.css', '.js', '.py', '.cjs'}:
                 continue
             content = path.read_bytes()
             name = path.relative_to(ROOT).as_posix()
+            if runtime_manifest:
+                name = 'backend/test_harness/runtime/' + path.name
             files[name] = digest(content)
             entry = tarfile.TarInfo('app/' + name)
             entry.size, entry.mode, entry.mtime = len(content), 0o644, 0

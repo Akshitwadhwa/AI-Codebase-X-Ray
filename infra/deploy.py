@@ -105,7 +105,8 @@ def main():
     except Exception as exc:
         if 'No updates are to be performed' not in str(exc):
             raise
-    # API and worker deployment can proceed independently after the image is uploaded.
+    # Queue protocols may change with the API: finish the trusted worker rollout first.
+    found = wait(cf, args.stack)
     ecs = session.client('ecs')
     environment = {'XRAY_CLOUD': '1', 'AWS_DEFAULT_REGION': args.region, 'XRAY_BUCKET': found['Bucket'],
         'XRAY_TABLE': found['Table'], 'XRAY_SCAN_QUEUE': found['Queue'], 'XRAY_SECRET_ARN': found['SecretArn']}

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain, net: electronNet } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain, net: electronNet, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
@@ -6,8 +6,11 @@ const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { normalizeConfig } = require('./config.cjs');
 const { backendHeaders } = require('./request-headers.cjs');
+const { defaultConfig, needsCloudSetup } = require('./cloud-defaults.cjs');
+const {connectWorkspace} = require('./workspace.cjs');
 
 let mainWindow, settingsWindow, backend, backendUrl;
+let workspace;
 let stopping = false;
 let buildingWorker = false;
 const smoke = process.argv.includes('--smoke-test');
@@ -19,7 +22,7 @@ const envPath = path.join(dataDir, 'backend.env');
 
 function readConfig() {
   try { return normalizeConfig(JSON.parse(fs.readFileSync(configPath, 'utf8'))); }
-  catch { return { mode: 'local', backendUrl: '' }; }
+  catch { return defaultConfig(); }
 }
 
 function openSettings() {
@@ -90,6 +93,24 @@ async function waitForBackend(origin, local) {
 
 async function launch() {
   const config = readConfig();
+  if (needsCloudSetup(config)) {
+    mainWindow.hide();
+    openSettings();
+    if (smoke) {
+      await new Promise(resolve => settingsWindow.webContents.once('did-finish-load', resolve));
+      const ready = await settingsWindow.webContents.executeJavaScript(`new Promise((resolve,reject)=>{
+        const started=Date.now();const check=()=>{
+          const form=document.querySelector('#settings');
+          if(form.elements.mode.value==='remote' && document.querySelector('#url').value) return resolve(true);
+          if(Date.now()-started>10000)return reject(new Error('Cloud setup did not initialize'));
+          setTimeout(check,50);
+        };check();
+      })`);
+      fs.writeFileSync(path.join(dataDir, 'smoke-result.json'), JSON.stringify({ cloudOnly: true, setupRequired: true, ready }));
+      app.quit();
+    }
+    return;
+  }
   if (config.mode === 'remote') {
     backendUrl = config.backendUrl;
     // Use encrypted DNS for public AWS endpoints when a router has stale records.
@@ -124,12 +145,17 @@ async function launch() {
     clientId = randomUUID().replaceAll('-', '');
     fs.writeFileSync(clientPath, clientId, { mode: 0o600 });
   }
+  await waitForBackend(backendUrl, config.mode === 'local');
+  if (config.mode === 'remote') {
+    workspace = await connectWorkspace({origin: backendUrl, dataDir, installationId: clientId,
+      safeStorage, fetch: electronNet.fetch.bind(electronNet)});
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), {mode: 0o600});
+  }
   mainWindow.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = backendHeaders(details.requestHeaders, details.url, backendUrl, clientId,
-      config.mode === 'remote' ? config.accessKey : undefined);
+      workspace?.access_token);
     callback({ requestHeaders: headers });
   });
-  await waitForBackend(backendUrl, config.mode === 'local');
   await mainWindow.loadURL(backendUrl);
   if (smoke) {
     const analysis = process.env.XRAY_SMOKE_ANALYSIS_ID;
@@ -174,6 +200,9 @@ async function launch() {
         featureRunDisabled: document.querySelector('#feature-run').disabled,
         testingAvailable: (await (await fetch('/api/testing/status')).json()).available};
     })()`);
+    Object.assign(result, {cloudOnly: process.platform === 'win32', setupRequired: false,
+      workspaceAutoSetup: !!workspace, workspaceId: workspace?.workspace_id,
+      secureCredentialStored: fs.existsSync(path.join(dataDir, 'workspace-credentials.json'))});
     fs.writeFileSync(path.join(dataDir, 'smoke-result.json'), JSON.stringify(result, null, 2));
     if (!result.hasAnalyze || !result.hasSaved || result.historyStatus !== 200) throw new Error('Desktop smoke test failed');
     if (result.cloud && !result.ciDisabled) throw new Error('Cloud UI did not disable unsupported test execution');
@@ -206,7 +235,7 @@ else {
     if (!fs.existsSync(envPath)) fs.writeFileSync(envPath, '# Optional provider credentials. Restart the app after editing.\nGITHUB_TOKEN=\nOPENAI_API_KEY=\nOPENAI_MODEL=gpt-4o-mini\n', { mode: 0o600 });
     ipcMain.handle('settings:get', event => {
       if (event.sender !== settingsWindow?.webContents) throw new Error('Not allowed');
-      return readConfig();
+      return { ...readConfig(), cloudOnly: process.platform === 'win32' };
     });
     ipcMain.handle('settings:save', (event, value) => {
       if (event.sender !== settingsWindow?.webContents) throw new Error('Not allowed');

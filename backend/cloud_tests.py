@@ -19,9 +19,10 @@ class CloudTestJobs:
 
     def status(self):
         return {'mode': 'cloud', 'available': bool(self.queue_url), 'message':
-                'AWS generates missing Python/JavaScript unit tests and runs them in a restricted Fargate task.' if self.queue_url
+                'AWS generates missing Python, JavaScript, TypeScript and React component unit tests and runs them in a restricted Fargate task.' if self.queue_url
                 else 'AWS test execution is not configured yet.',
-                'automatic_generation': True, 'runtimes': ['python', 'javascript']}
+                'automatic_generation': True, 'runtimes': ['python', 'javascript', 'typescript'],
+                'frameworks': ['react'], 'scope': 'isolated units; external dependencies mocked; no browser end-to-end tests'}
 
     @staticmethod
     def validate(identifier):
@@ -30,7 +31,7 @@ class CloudTestJobs:
         return identifier
 
     def metadata(self, identifier):
-        return self.store.db.get_item(Key={'pk': f'TEST#{self.validate(identifier)}', 'sk': 'META'},
+        return self.store.db.get_item(Key={'pk': self.store.key(f'TEST#{self.validate(identifier)}'), 'sk': 'META'},
                                       ConsistentRead=True).get('Item')
 
     def get(self, identifier):
@@ -42,33 +43,33 @@ class CloudTestJobs:
         key = f'test-runs/{identifier}/report.json'
         self.store._put_json(key, job)
         # Do not overwrite a cancellation flag written concurrently by the API.
-        self.store.db.update_item(Key={'pk': f'TEST#{identifier}', 'sk': 'META'},
+        self.store.db.update_item(Key={'pk': self.store.key(f'TEST#{identifier}'), 'sk': 'META'},
             UpdateExpression='SET artifact=:a, #s=:s, updated_at=:u',
             ExpressionAttributeNames={'#s': 'status'},
             ExpressionAttributeValues={':a': key, ':s': job['status'], ':u': timestamp()})
-        self.store.db.put_item(Item={'pk': f'TESTS#{job["analysis_id"]}', 'sk': f'{job["created_at"]}#{identifier}',
+        self.store.db.put_item(Item={'pk': self.store.key(f'TESTS#{job["analysis_id"]}'), 'sk': f'{job["created_at"]}#{identifier}',
             **{k: job.get(k) or '' for k in ('id', 'analysis_id', 'repository', 'status', 'created_at', 'commit_sha')}})
         self.index_history(job)
 
     def index_history(self, job):
         """Repository-level pointers; reports and mutable run metadata stay in place."""
-        self.store.db.put_item(Item={'pk': f'REPO_TESTS#{job["repository"].lower()}',
+        self.store.db.put_item(Item={'pk': self.store.key(f'REPO_TESTS#{job["repository"].lower()}'),
             'sk': f'{job["created_at"]}#{self.validate(job["id"])}', 'analysis_id': job['analysis_id']})
 
     def list(self, analysis_id):
         from boto3.dynamodb.conditions import Key
         self.store.validate(analysis_id)
-        items = self.store.db.query(KeyConditionExpression=Key('pk').eq(f'TESTS#{analysis_id}'),
+        items = self.store.db.query(KeyConditionExpression=Key('pk').eq(self.store.key(f'TESTS#{analysis_id}')),
                                    ScanIndexForward=False, Limit=20, ConsistentRead=True).get('Items', [])
         analysis = self.store.load_analysis(analysis_id)
         if analysis:
-            pointers = self.store.db.query(KeyConditionExpression=Key('pk').eq(f'REPO_TESTS#{analysis.repository.lower()}'),
+            pointers = self.store.db.query(KeyConditionExpression=Key('pk').eq(self.store.key(f'REPO_TESTS#{analysis.repository.lower()}')),
                 ScanIndexForward=False, Limit=20, ConsistentRead=True).get('Items', [])
             # Read original metadata, including updates made by an older worker.
             # Repository pointers never become stale copies of status/commit data.
             known = {(item['pk'], item['sk']) for item in items}
-            keys = [{'pk': f'TESTS#{p["analysis_id"]}', 'sk': p['sk']} for p in pointers
-                    if (f'TESTS#{p["analysis_id"]}', p['sk']) not in known]
+            keys = [{'pk': self.store.key(f'TESTS#{p["analysis_id"]}'), 'sk': p['sk']} for p in pointers
+                    if (self.store.key(f'TESTS#{p["analysis_id"]}'), p['sk']) not in known]
             if keys:
                 pending = {self.store.db.name: {'Keys': keys, 'ConsistentRead': True}}
                 for attempt in range(3):
@@ -100,9 +101,10 @@ class CloudTestJobs:
         job = {'id': identifier, 'analysis_id': analysis.analysis_id, 'repository': analysis.repository,
                'branch': analysis.default_branch, 'status': 'queued', 'created_at': timestamp(),
                'events': [], 'features': [], 'warnings': [], 'commit_sha': None, 'platform': 'aws-fargate'}
+        if self.store.workspace_id: job['workspace_id'] = self.store.workspace_id
         try:
             self.save(job)
-            self.store.sqs.send_message(QueueUrl=self.queue_url, MessageBody=json.dumps({'id': identifier}))
+            self.store.sqs.send_message(QueueUrl=self.queue_url, MessageBody=json.dumps({'id': identifier, 'workspace_id': self.store.workspace_id}))
         except Exception:
             self.release(identifier)
             job.update(status='failed', error='Could not queue the AWS test run.', finished_at=timestamp())
@@ -119,7 +121,7 @@ class CloudTestJobs:
             return None
         if job['status'] not in ACTIVE:
             return {'id': identifier, 'status': job['status']}
-        self.store.db.update_item(Key={'pk': f'TEST#{identifier}', 'sk': 'META'},
+        self.store.db.update_item(Key={'pk': self.store.key(f'TEST#{identifier}'), 'sk': 'META'},
             UpdateExpression='SET cancel_requested=:yes', ExpressionAttributeValues={':yes': True})
         return {'id': identifier, 'status': 'cancellation_requested'}
 

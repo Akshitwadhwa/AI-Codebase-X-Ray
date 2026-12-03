@@ -1,0 +1,13 @@
+{
+  "name": "xray-trusted-test-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Prepared worker dependencies; repository packages are never installed",
+  "dependencies": {
+    "@testing-library/dom": "10.4.1",
+    "esbuild": "0.27.2",
+    "jsdom": "26.1.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  }
+}

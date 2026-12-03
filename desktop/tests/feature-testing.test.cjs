@@ -105,3 +105,14 @@ test('local panel retains Docker setup guidance and local run history', async ()
   assert.equal(elements.get('feature-run').disabled, true);
   assert.equal(requests.some(url => url.endsWith('/test-runs')), true);
 });
+
+test('unsupported language reports that no tests were submitted without showing a repository failure', async () => {
+  const job={id:'unsupported',status:'unsupported',features:[],support:{languages:['Go']},
+    message:'Tests not submitted: Go is not supported. No tests were executed.'};
+  const {elements}=await openPanel(true,true,job);
+  assert.match(elements.get('feature-status').textContent,/Tests not submitted — unsupported language\/framework/);
+  assert.match(elements.get('feature-status').textContent,/Go/);
+  assert.match(elements.get('feature-status').textContent,/No tests were executed/);
+  assert.doesNotMatch(elements.get('feature-status').textContent,/Run failed/);
+  assert.equal(elements.get('feature-run').disabled,false);
+});

@@ -1,12 +1,14 @@
 # AI Codebase X-Ray
 
-## macOS desktop preview
+The public [Mac and Windows download website](https://production.donn00vcpdsrw.amplifyapp.com) is hosted on AWS Amplify with no website login. See [website deployment and user-isolation limits](website/README.md). Desktop 0.9.0 creates a private anonymous workspace automatically, with no account or key entry.
 
-The `main` branch includes the desktop/AWS implementation, trained semantic search and repository-wide test history. The Apple Silicon macOS app has a bundled local backend and a hosted AWS mode. Version 0.8 adds a shared team access key and repository question/search history. See [teammate setup and contribution workflow](CONTRIBUTING.md), [desktop setup](desktop/README.md) and [AWS deployment, storage and monitoring](infra/README.md). Build the installer with `npm run desktop:dmg` after installing the desktop build dependencies.
+## Desktop preview
 
-Paste a public GitHub URL in the app or local browser UI. The backend clones it temporarily, scans the code, and saves a structured analysis. You can reopen scans, ask cited questions, inspect graphs and review impact. In AWS mode, cloning and analysis run on AWS; the Mac does not clone the repository. **Generate & run tests** creates missing Python/JavaScript unit tests automatically and executes them in a private Fargate task. Code, assumptions, results and history are saved; GitHub is not modified. Failing AI-inferred checks require review. Built-in mode uses a configured local Docker worker. See [AWS test execution and limits](infra/TEST_EXECUTION.md).
+The `main` branch includes the desktop/AWS implementation, trained semantic search and repository-wide test history. Windows and Apple Silicon macOS apps default to AWS and automatically register separate workspaces. Version 0.9 stores its secret token using OS encryption and enforces ownership for scans, questions, graphs, retrieval and test reports. macOS also has an optional bundled local backend. See [teammate setup and contribution workflow](CONTRIBUTING.md), [desktop setup](desktop/README.md) and [AWS deployment, storage and monitoring](infra/README.md). Build the installer with `npm run desktop:dmg` after installing the desktop build dependencies.
 
-In hosted mode, **Previous test runs** shows the latest 20 runs across saved scans of the same repository. Each entry identifies its source scan and tested commit. A report from another scan describes that revision, not the newly scanned code. Empty history and loading errors have explicit messages. Local built-in history remains scoped to its scan.
+Paste a public GitHub URL in the app or local browser UI. The backend clones it temporarily, scans the code, and saves a structured analysis. You can reopen scans, ask cited questions, inspect graphs and review impact. In AWS mode, cloning and analysis run on AWS; the Mac does not clone the repository. **Generate & run tests** creates missing Python, JavaScript, TypeScript and React component unit tests automatically and executes them in a private Fargate task. Code, assumptions, results and history are saved; GitHub is not modified. Failing AI-inferred checks require review. Built-in mode uses a configured local Docker worker. See [AWS test execution and limits](infra/TEST_EXECUTION.md).
+
+In hosted mode, **Previous test runs** shows the latest 20 runs across saved scans of the same repository within your workspace. Each entry identifies its source scan and tested commit. A report from another scan describes that revision, not the newly scanned code. Empty history and loading errors have explicit messages. Local built-in history remains scoped to its scan.
 
 ## Run locally
 
@@ -73,7 +75,7 @@ In local browser mode, analyses are JSON files under `data/analyses/` (ignored b
 
 The current index is bounded to 400 chunks, with source snippets capped at 5,000 UTF-8 bytes. It covers the excerpts saved by the scanner, not every line in a large repository. Vectors stay in local/S3 JSON and use exact cosine search; a separate vector database has not been introduced.
 
-Questions, answers with citations, retrieval searches, symbol searches and impact requests are recorded by repository and device. The activity panel reopens that history across scans of the same repository. There is no per-user login; device pseudonyms are not authenticated account isolation. See [cloud data handling](infra/README.md).
+Questions, answers with citations, retrieval searches, symbol searches and impact requests are recorded by repository and device. The activity panel reopens that history across scans of the same repository. There is no user login. Hosted requests use a private workspace bearer token; a device ID alone grants no access. New installations cannot list or read another workspace’s records. See [cloud data handling](infra/README.md).
 
 ## Model providers
 

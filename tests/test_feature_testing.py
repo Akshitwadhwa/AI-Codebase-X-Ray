@@ -191,3 +191,11 @@ def test_api_to_real_worker_feature_results(tmp_path, monkeypatch):
     assert billing['status'] == 'passed'
     assert report['execution']['cases'][0]['file'] == 'test_billing.py'
     assert client.get('/api/analyses/fedcba123456/test-runs').json()[0]['id'] == identifier
+
+
+def test_colored_failure_report_keeps_every_case_and_failure():
+    xml=b'<testsuite><testcase name="ok"/><testcase name="bad"><failure message="\x1b[31mMissing &lt;button&gt;\x1b[0m"/></testcase></testsuite>'
+    cases=parse_junit(xml)
+    assert [(c['name'],c['outcome']) for c in cases] == [('ok','passed'),('bad','failed')]
+    with pytest.raises(WorkerUnavailable):
+        parse_junit(b'<!DOC\x1b[31mTYPE x><testsuite/>')

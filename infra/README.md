@@ -1,10 +1,10 @@
 # AWS analysis deployment
 
-The Mac app is a client. In hosted mode, repository cloning, Tree-sitter analysis, graph creation, knowledge indexing, retrieval and model requests run on AWS. There is no user registration or login. A shared team access key protects the public API; the desktop app attaches it only to the configured backend origin. It is separate from the server's GPT key.
+Windows and macOS desktop clients automatically connect to the hosted API and register private anonymous workspaces. No login or team-key entry is required. The API issues a random workspace token, stores only its SHA-256 hash, and authorises every protected request using that token. The desktop encrypts it using OS-backed safeStorage and attaches it only to API requests at its configured HTTPS origin. Model keys remain in Secrets Manager.
 
 ```mermaid
 flowchart LR
-    Mac[Mac app] -->|HTTPS and team key| API[FastAPI on ECS Fargate]
+    Mac[Desktop app with encrypted workspace token] -->|HTTPS and bearer token| API[Workspace-authorised FastAPI on ECS Fargate]
     API -->|Scan job| Q[SQS]
     Q --> Worker[Trusted analysis worker on Fargate]
     Worker -->|Shallow clone| GH[Public GitHub repository]
@@ -23,7 +23,7 @@ flowchart LR
 | S3 | Private, encrypted, versioned analysis, graph and knowledge JSON; questions, answers, citations and search events. |
 | DynamoDB | Scan jobs, saved-analysis listing, and pointers to repository history. On-demand capacity and point-in-time recovery are enabled. |
 | SQS | Durable scan queue and dead-letter queue. One worker processes one scan at a time. |
-| Secrets Manager | Model API keys, optional GitHub token, and team access key. The API fetches keys at startup; redeploy after rotating them. |
+| Secrets Manager | Model API keys and optional GitHub token. The legacy team key may remain for rollback, but the current API does not accept it. The API fetches keys at startup; redeploy after rotating them. |
 | CloudWatch | Request IDs, paths, status and duration; worker errors; 14-day diagnostic logs, Container Insights, dashboard and queue-age alarm. No alarm email notification is configured. |
 | ECR | ARM64 Linux images. Secrets and local data are excluded from the build. |
 
@@ -31,18 +31,13 @@ Source checkouts are temporary and removed after scanning. Knowledge indexes use
 
 Secrets Manager can also configure `XRAY_EMBEDDING_PROVIDER`, `XRAY_EMBEDDING_MODEL`, `XRAY_EMBEDDING_DIMENSIONS`, `XRAY_RETRIEVAL_STRATEGY` and `XRAY_RETRIEVAL_MIN_SCORE`. Defaults are `auto`, `text-embedding-3-small`, `512`, `semantic` for trained vectors (otherwise `lexical`), and a similarity threshold of `0.25` for trained vectors (`0.08` for hash). Redeploy after changing startup configuration. A configured embedding failure is reported; it does not silently downgrade to hash retrieval.
 
-History is grouped by repository name and a stable device pseudonym across scans. The latest 30 events are shown. S3/DynamoDB preserve it across container replacements. Device IDs are not authenticated identities: this is a shared-team preview with a shared analysis listing. A copied/changed ID is not an account security boundary. Old scans can be imported; questions asked before activity recording existed cannot be reconstructed.
+History is grouped by workspace and repository across scans. The newest 30 activity events and 20 repository test runs are shown. Saved-analysis listings, analysis/graph/knowledge reads, source queries, questions, test results, generated-suite downloads and cancellation are all workspace-scoped. IDs alone do not authorise access, and a token from another workspace receives no data for a known object ID.
 
-Hosted test history is shared by repository across scans, with the newest 20 runs shown. DynamoDB `REPO_TESTS#owner/repo` entries point to the original per-scan run metadata; S3 reports and generated suites stay in place. Batched reads use that original metadata so updates from an older test coordinator remain visible. Each UI entry identifies its scan and commit, and reports from another scan are explicitly labelled. This retains the existing shared-team access model; test history is not isolated by authenticated account.
+S3 artifacts use `workspaces/{workspace_id}/...`; DynamoDB partitions use `WS#{workspace_id}#...`. Private test inputs use `test-inputs/{workspace_id}/...` so the existing one-day expiry still applies. Both SQS job types carry a workspace ID and trusted workers bind the store to it. The untrusted Fargate execution task still has no task IAM role or model credentials; it receives only run-scoped signed capabilities.
 
-For an existing deployment, backfill repository pointers once (safe to repeat):
+The server registry has token hashes and installation IDs; it has no plaintext workspace tokens. Demo rate limits are 20 registrations/minute/IP, 200 registrations/day globally, and 30 scan attempts, 300 model/search attempts and 10 test-start attempts/workspace/day. DynamoDB counters are atomic and expire through TTL. These limits do not replace production abuse review or a full load test. The global single-test slot is unchanged.
 
-```bash
-.venv/bin/python infra/migrate_test_history.py
-.venv/bin/python infra/migrate_test_history.py --apply
-```
-
-The first command counts existing runs without writes; `--apply` adds pointers only. It paginates saved analyses and per-scan metadata without running tests, rewriting reports or altering results.
+To preserve existing shared records, an authorised administrator can run `infra/migrate_workspace.py --apply` for the original desktop profile. It copies analyses, reports and activity into that owner's workspace without deleting originals, and writes a private one-time import for the desktop to encrypt and consume. It refuses to replace an already established workspace. After successful handoff, remove the administrator checkpoint. New installations never inherit shared legacy records automatically.
 
 ## First deployment
 
@@ -67,7 +62,7 @@ docker build --platform linux/arm64 -t xray-cloud:staging .
 .venv/bin/python infra/deploy.py --load-local-model-keys --import-local
 ```
 
-The script creates/updates the managed ECS Express HTTPS API and independent Fargate scan worker. `--load-local-model-keys` copies only allowlisted, nonempty model/GitHub settings from `.env` and then the Mac app's `backend.env` into Secrets Manager, preserving the generated team key. `--import-local` copies saved analyses from both locations without deleting originals. `--reuse-image` skips the Docker push and uses the current stack image.
+The script creates/updates the managed ECS Express HTTPS API and independent Fargate scan worker. `--load-local-model-keys` copies only allowlisted, nonempty model/GitHub settings from `.env` and then the Mac app's `backend.env` into Secrets Manager, preserving other existing secret fields. `--import-local` stages saved analyses in legacy administrative storage without deleting originals; use the explicit owner migration to make them available in a private workspace. `--reuse-image` skips the Docker push and uses the current stack image.
 
 Details are saved in ignored `infra/.deployment.json`. The installer contains no account credentials or team key.
 
@@ -89,11 +84,11 @@ For HTML/CSS/JavaScript changes, the helper below appends frontend assets to the
 .venv/bin/python infra/configure_desktop.py
 ```
 
-Verification scans `psf/requests`, loads its graph, asks offline and (when configured) GPT questions, checks access control and device-scoped history, and records cloud testing availability. Results are saved to ignored `infra/.verification.json`. Test execution has separate checks in `infra/verify_tests.py` and `infra/verify_tests_api.py`. If a local DNS resolver cached the endpoint before AWS created it, `infra/verify.py --public-dns` can diagnose connectivity using public DNS for that endpoint only; HTTPS certificate verification stays enabled. This does not change macOS DNS or repair a router's stale cache.
+Verification registers two independent anonymous workspaces, scans a public repository, checks graph/semantic Q&A/history, and verifies that another token cannot access its data. Run `infra/verify_workspaces.py --run-tests --public-dns` to additionally generate/execute one real bounded test job and check report/download/cancellation isolation. Results go to ignored `infra/.workspace-verification.json`; no tokens are printed or saved in that report. The old `infra/verify.py` entry point forwards to this verifier. `infra/verify_tests.py` remains a privileged low-level worker diagnostic using AWS IAM.
 
 On a network with stale DNS, deployment can use `--skip-endpoint-check` to wait for AWS's deployment completion, followed by the explicit public-DNS verification above. The desktop uses secure DNS for generated ECS addresses as documented in its README.
 
-Install desktop 0.8.0 or later and reopen it. Alternatively, use **App → Backend Settings → Hosted backend (AWS)** and enter the HTTPS origin and team access key privately. On another Mac, supply the shared key separately; never distribute model API keys. The key is stored in private local configuration, not embedded in the DMG. Use **Built-in backend** to return to local mode.
+Install desktop 0.9.0 or later. It uses the public backend origin and sets up its own workspace automatically. Advanced **Backend Settings** can change the origin or select built-in mode on macOS; there is no key field. An origin change provisions separate credentials and does not transfer history. Do not share credential files between users.
 
 ## Monitoring and costs
 

@@ -18,7 +18,7 @@ test('ESM source loader preserves builtin defaults and supports mocked builtin I
         let seen;
         const unit=await loadModule('fixture.mjs',{requires:{'node:fs/promises':{readFile:async p=>{seen=p;return 'fixture-content';}}}});
         assert.equal(await unit.read(),'fixture-content');
-        assert.equal(seen,'data/demo.txt');
+        assert.equal(seen,require('node:path').join('data','demo.txt'));
         assert.equal(unit.filename,require('node:path').join(process.cwd(),'fixture.mjs'));
         const imported=await loadModule('fixture.mjs',{imports:{'node:fs/promises':{readFile:async()=> 'import-mock-content'}}});
         assert.equal(await imported.read(),'import-mock-content');

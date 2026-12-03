@@ -32,7 +32,7 @@ def template():
         'ServiceName': sub('com.amazonaws.${AWS::Region}.s3'), 'RouteTableIds': [ref('Routes')],
         'PolicyDocument': {'Version': '2012-10-17', 'Statement': [{'Effect': 'Allow', 'Principal': '*',
             'Action': ['s3:GetObject', 's3:PutObject'], 'Resource': [sub('arn:aws:s3:::${ArtifactBucket}/test-inputs/*'),
-            sub('arn:aws:s3:::${ArtifactBucket}/test-runs/*'), sub('arn:aws:s3:::prod-${AWS::Region}-starport-layer-bucket/*')]}]}})
+            sub('arn:aws:s3:::${ArtifactBucket}/test-runs/*'), sub('arn:aws:s3:::${ArtifactBucket}/workspaces/*/test-inputs/*'), sub('arn:aws:s3:::${ArtifactBucket}/workspaces/*/test-runs/*'), sub('arn:aws:s3:::prod-${AWS::Region}-starport-layer-bucket/*')]}]}})
     for logical, service in [('EcrApi', 'ecr.api'), ('EcrDocker', 'ecr.dkr'), ('LogsEndpoint', 'logs')]:
         resource(logical, 'EC2::VPCEndpoint', {'VpcId': ref('Vpc'), 'VpcEndpointType': 'Interface',
             'ServiceName': sub('com.amazonaws.${AWS::Region}.' + service), 'PrivateDnsEnabled': True,
@@ -58,7 +58,7 @@ def template():
                 'awslogs-region': ref('AWS::Region'), 'awslogs-stream-prefix': 'execution', 'mode': 'non-blocking', 'max-buffer-size': '1m'}}}]})
     resources['PythonTask']['Condition'] = 'Enabled'
     statement = [
-        {'Effect': 'Allow', 'Action': ['s3:GetObject', 's3:PutObject'], 'Resource': [sub('arn:aws:s3:::${ArtifactBucket}/test-inputs/*'), sub('arn:aws:s3:::${ArtifactBucket}/test-runs/*')]},
+        {'Effect': 'Allow', 'Action': ['s3:GetObject', 's3:PutObject'], 'Resource': [sub('arn:aws:s3:::${ArtifactBucket}/test-inputs/*'), sub('arn:aws:s3:::${ArtifactBucket}/test-runs/*'), sub('arn:aws:s3:::${ArtifactBucket}/workspaces/*/test-inputs/*'), sub('arn:aws:s3:::${ArtifactBucket}/workspaces/*/test-runs/*')]},
         {'Effect': 'Allow', 'Action': ['s3:ListBucket'], 'Resource': sub('arn:aws:s3:::${ArtifactBucket}')},
         {'Effect': 'Allow', 'Action': ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:Query'], 'Resource': ref('TableArn')},
         {'Effect': 'Allow', 'Action': ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:ChangeMessageVisibility', 'sqs:GetQueueAttributes'], 'Resource': get('Queue', 'Arn')},

@@ -102,3 +102,58 @@ def test_generated_bundle_includes_loaders_and_commit_evidence(monkeypatch):
         assert '__xray_generated__/harness.cjs' in archive.namelist()
         assert '__xray_generated__/functions.json' in archive.namelist()
         assert json.loads(archive.read('generation-evidence.json'))['commit_sha'] == 'b'*40
+
+
+def test_typescript_and_react_sources_survive_snapshot_and_are_selected(tmp_path):
+    checkout, output = tmp_path / 'checkout', tmp_path / 'output'
+    checkout.mkdir()
+    (checkout / 'math.ts').write_text('export function double(x:number):number {return x*2;}')
+    (checkout / 'Toggle.tsx').write_text("import React from 'react';export default function Toggle({onToggle}:{onToggle:()=>void}) {return <button onClick={onToggle}>Toggle</button>;}")
+    (checkout / 'types.d.ts').write_text('export interface Nothing {x:string;}')
+    (checkout / 'vite.config.ts').write_text('export default {};')
+    generation.source_snapshot(checkout, output)
+    targets, _ = generation.generation_targets(analyze_source(output, 'team/typed', 'main'), output, {'javascript'})
+    assert {t['target']: t['scope'] for t in targets} == {'math.ts': 'module', 'Toggle.tsx': 'react'}
+    assert all(t['loader'] == 'esm' for t in targets)
+    assert (output / 'Toggle.tsx').is_file()
+
+
+def test_generated_react_cases_use_actual_component_loader(monkeypatch):
+    model_response(monkeypatch, [
+        {'name': 'label', 'body': "const unit=await load();await unit.ui.render(unit.default,{label:'Start'});assert.equal(unit.ui.getByRole('button',{name:'Start'}).textContent,'Start');"},
+        {'name': 'callback', 'body': "let calls=0;const unit=await load();await unit.ui.render(unit.default,{label:'Go',onClick:()=>calls++});await unit.ui.click(unit.ui.getByRole('button'));assert.equal(calls,1);"}])
+    target = {'target': 'Button.tsx', 'runtime': 'javascript', 'scope': 'react', 'loader': 'esm',
+              'functions': {'Button': [1, 1]}, 'source': 'export default function Button(p:any){return <button onClick={p.onClick}>{p.label}</button>}'}
+    result = generation.generate_one(target, 'fixture-key', 'fixture-model')
+    assert 'loadReact("Button.tsx"' in result['code']
+    assert 'loadScript(' not in result['code']
+    assert len(result['cases']) == 2
+
+
+def test_runtime_inventory_names_unsupported_languages_and_component_frameworks(tmp_path):
+    from backend.services.test_support import inspect_support, unsupported_message
+    (tmp_path / 'main.go').write_text('package main')
+    (tmp_path / 'App.vue').write_text('<template>hello</template>')
+    (tmp_path / 'package.json').write_text('{"dependencies":{"vue":"3"}}')
+    support = inspect_support(tmp_path)
+    assert set(support['languages']) == {'Go', 'Vue'}
+    assert 'Vue component tests' in support['unsupported']
+    assert 'Go' in unsupported_message(support)
+    assert 'No tests were executed' in unsupported_message(support)
+
+
+def test_automatic_jsx_runtime_is_selected_from_react_package_metadata(tmp_path):
+    (tmp_path/'package.json').write_text('{"dependencies":{"react":"19"}}')
+    (tmp_path/'Greeting.jsx').write_text('export default function Greeting(){return <p>Hello</p>;}')
+    targets,_=generation.generation_targets(analyze_source(tmp_path,'team/react','main'),tmp_path,{'javascript'})
+    assert len(targets)==1 and targets[0]['scope']=='react'
+
+
+def test_component_generation_rejects_calls_to_private_helpers(monkeypatch):
+    model_response(monkeypatch,[
+        {'name':'private helper','body':'const unit=await load();assert.equal(unit.getStatusText(),"paused");'},
+        {'name':'other','body':'const unit=await load();assert.equal(unit.getStatusText(),"active");'}])
+    target={'target':'Timer.tsx','runtime':'javascript','scope':'react',
+            'functions':{'Timer':[1,6],'getStatusText':[2,3]},'source':'fixture'}
+    with pytest.raises(generation.GenerationError,match='unavailable units: getStatusText'):
+        generation.generate_one(target,'fixture-key','fixture-model')

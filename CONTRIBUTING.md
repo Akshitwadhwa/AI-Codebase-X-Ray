@@ -35,7 +35,7 @@ Open <http://127.0.0.1:8001>. FastAPI serves the frontend directly, so this brow
 
 Keep `.env` private. Empty model keys permit the labelled hash-search baseline and evidence excerpts. For trained semantic search and GPT answers on a local backend, configure your own `OPENAI_API_KEY` in `.env`. `XRAY_EMBEDDING_PROVIDER=auto` selects the trained provider when that key exists. Never put keys in frontend files or commit them.
 
-Local runs create their own `data/` and do not automatically load AWS scans/history. To use the shared hosted desktop app, obtain the backend origin and team access key privately and configure **App → Backend Settings → Hosted backend (AWS)**. AWS retains the model keys; teammates do not need AWS administrator credentials to use that app. See [AWS operations](infra/README.md) for deployment work requiring separately authorised AWS access.
+Local runs create their own `data/` and do not automatically load AWS scans/history. Desktop 0.9.0 connects to the configured AWS backend and registers an anonymous workspace automatically. No team key or login is required. A workspace token is encrypted by the operating system and attached only to API requests at that backend origin. AWS retains the model keys; teammates do not need AWS credentials to use the app. See [AWS operations](infra/README.md) for deployment work requiring separately authorised AWS access.
 
 ## Check changes
 
