@@ -1,0 +1,33 @@
+{
+  "conversion": "chart_data_snapshot",
+  "converted_chart_count": 1,
+  "converted_charts": [
+    {
+      "chart_part": "ppt/slides/charts/chart1.xml",
+      "owner_slide": 12,
+      "point_count": 6,
+      "series_count": 3,
+      "source_note": "Recorded repository retrieval experiment: eval/semantic_search_results.md:3-17. Ten synthetic Python modules and paraphrased questions. Hash Hit@1=0.10, Hit@3=0.20; Semantic Hit@1=0.80, Hit@3=0.90; Hybrid Hit@1=0.70, Hit@3=0.90. Independent source-file retrieval rates, not answer accuracy; no fresh paid rerun.",
+      "workbook_part": "ppt/embeddings/chart-data-snapshot-001.xlsx"
+    }
+  ],
+  "detected_chart_owner_slides": [
+    12
+  ],
+  "experimental": true,
+  "input_sha256": "2a993b610d4a5e019fb67d57e9cfb6be0a12ba567fd01afdc4de15d71af9573e",
+  "new_formulas_describe_snapshot_only": true,
+  "output_bytes": 135878,
+  "output_sha256": "4d58688cba882acf6869e9f17266bee7fb27ec0d6fd11dcfe1ca4de94016cc8f",
+  "portable_chart_validation_passed": true,
+  "portable_validated_owner_slides": [
+    12
+  ],
+  "preserved_existing_workbook_chart_count": 0,
+  "preserved_existing_workbook_charts": [],
+  "schema_version": "experimental.literal-chart-workbook-snapshot.v1",
+  "source_formula_required_slides": [],
+  "source_formulas_preserved": false,
+  "source_workbook_preserved": false,
+  "source_workbook_required_slides": []
+}

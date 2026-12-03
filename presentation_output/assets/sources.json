@@ -1,0 +1,12 @@
+{
+  "SpaceGrotesk.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf",
+  "Inter.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz,wght%5D.ttf",
+  "CodeScene.svg": "https://codescene.com/ (inline nav-logo SVG, original path geometry)",
+  "Fargate.png": "https://raw.githubusercontent.com/awslabs/aws-icons-for-plantuml/main/dist/Containers/Fargate.png",
+  "ElasticContainerService.png": "https://raw.githubusercontent.com/awslabs/aws-icons-for-plantuml/main/dist/Containers/ElasticContainerService.png",
+  "DynamoDB.png": "https://raw.githubusercontent.com/awslabs/aws-icons-for-plantuml/main/dist/Database/DynamoDB.png",
+  "SimpleStorageService.png": "https://raw.githubusercontent.com/awslabs/aws-icons-for-plantuml/main/dist/Storage/SimpleStorageService.png",
+  "SimpleQueueService.png": "https://raw.githubusercontent.com/awslabs/aws-icons-for-plantuml/main/dist/ApplicationIntegration/SimpleQueueService.png",
+  "CloudWatch.png": "https://raw.githubusercontent.com/awslabs/aws-icons-for-plantuml/main/dist/ManagementGovernance/CloudWatch.png",
+  "SecretsManager.png": "https://raw.githubusercontent.com/awslabs/aws-icons-for-plantuml/main/dist/SecurityIdentityCompliance/SecretsManager.png"
+}
